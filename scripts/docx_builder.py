@@ -197,7 +197,7 @@ def add_bidi_text(p, text, font_name="Dubai", size_pt=10.5, bold=False, italic=F
         except Exception:
             pass
     text = str(text).replace('\r\n', ' ').replace('\n', ' ').replace('\r', ' ')
-    pattern = r'(\[[0-9,\s\-–]+\]|\([A-Za-z0-9_\-\s,\./%α-ωΑ-Ω→⇌⇄<>=\+\^±":]+\)|[A-Za-z0-9_\-\./%α-ωΑ-Ω\+\^±"]+(?:\s+[A-Za-z0-9_\-\./%α-ωΑ-Ω\+\^±":<>=→⇌⇄]+)*|[→⇌⇄]|(?:<=|>=|[<>=])\s*\d+(?:\.\d+)?)'
+    pattern = r'(\[[0-9,\s\-–]+\]|\([A-Za-z\u00C0-\u024F0-9_\-\s,\./%α-ωΑ-Ω→⇌⇄<>=\+\^±":]+\)|[A-Za-z\u00C0-\u024F0-9_\-\./%α-ωΑ-Ω\+\^±"]+(?:\s+[A-Za-z\u00C0-\u024F0-9_\-\./%α-ωΑ-Ω\+\^±":<>=→⇌⇄]+)*|[→⇌⇄]|(?:<=|>=|[<>=])\s*\d+(?:\.\d+)?)'
     tokens = re.split(pattern, text)
     for tok in tokens:
         if not tok:
@@ -211,7 +211,7 @@ def add_bidi_text(p, text, font_name="Dubai", size_pt=10.5, bold=False, italic=F
             add_r(p, "\u200F(", font_name=font_name, size_pt=size_pt, bold=bold, italic=italic, color_rgb=color_rgb, is_rtl=True)
             add_r(p, f"\u200E{inner}\u200E", font_name="Times New Roman", size_pt=size_pt, bold=bold, italic=italic, color_rgb=color_rgb, is_rtl=False)
             add_r(p, ")\u200F", font_name=font_name, size_pt=size_pt, bold=bold, italic=italic, color_rgb=color_rgb, is_rtl=True)
-        elif not has_persian and re.search(r'[A-Za-z0-9→⇌⇄<>=]', tok):
+        elif not has_persian and re.search(r'[A-Za-z\u00C0-\u024F0-9→⇌⇄<>=]', tok):
             add_r(p, f"\u200E{tok}\u200E", font_name="Times New Roman", size_pt=size_pt, bold=bold, italic=italic, color_rgb=color_rgb, is_rtl=False)
         else:
             add_r(p, tok, font_name=font_name, size_pt=size_pt, bold=bold, italic=italic, color_rgb=color_rgb, is_rtl=True)
@@ -867,7 +867,7 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
         if not stripped or stripped == '---':
             continue
 
-        if re.match(r'^#{1,2}\s*(?:(?:۱۴|14)|(?:۲۸|28))[\.\:\-\s]+.*منابع', stripped):
+        if re.match(r'^#{1,2}\s*(?:بخش\s*)?(?:(?:۱۴|14)|(?:۲۸|28))[\.\:\-\s]+.*منابع', stripped):
             is_refs = True
 
         if stripped.startswith('# '):

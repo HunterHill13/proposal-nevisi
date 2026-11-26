@@ -1,10 +1,10 @@
 ---
 name: proposal-nevisi
-description: Autonomous Medical Research Proposal Writing Engine (v14.3.5) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
-version: 14.3.5
+description: Autonomous Medical Research Proposal Writing Engine (v14.3.6) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
+version: 14.3.6
 ---
 
-# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.5)
+# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.6)
 
 `proposal-nevisi` is an autonomous scientific engineering skill designed to generate publication-grade, evidence-grounded medical research proposals adhering to the 28 canonical sections of the Iranian Ministry of Health (*Pajooheshyar*) portal.
 
@@ -120,7 +120,7 @@ Deliver the verified artifacts in `output/[topic_slug]/`:
 | `docx_builder.py` | Official Word (.docx) compiler with dynamic cover metadata, Pajooheshyar stylesheet, Dubai font, and table formatting. |
 | `native_omml_math_engine.py` | Converts LaTeX math expressions into native Office Math Markup Language (`<m:oMath>`, `<m:f>`, `<m:rad>`). |
 | `verify_biostatistics.py` | Parametrically verifies sample size equations across all 7 canonical archetypes + usability (including PRISMA-ScR/JBI evidence saturation); fails closed as `UNVERIFIED` on unknown designs. |
-| `mesh_query_expander.py` | Maps clinical keywords across 119 standardized MeSH descriptors in 19 biomedical & health-systems branches (`<= 3` top-level `AND` blocks), plus 2-block foundational complementary queries & Boolean set-inclusion auditing (`audit_boolean_set_inclusion`) for hybrid basic-science/clinical reviews. |
+| `mesh_query_expander.py` | Maps clinical keywords across 119 standardized MeSH descriptors in 19 biomedical & health-systems branches (`<= 3` top-level `AND` blocks), plus 2-block foundational complementary queries, symmetrical Block 1 inheritance (`audit_dual_path_block_symmetry`), and Boolean set-inclusion auditing (`audit_boolean_set_inclusion`). |
 | `generic_search_planner.py` | Formulates balanced, multi-database search queries with dynamic time windows. |
 | `generic_claim_entailment_engine.py` | Evaluates factual entailment between cited claims and retrieved abstracts. |
 | `citation_graph_engine.py` | Constructs directed citation networks and exports interactive Cytoscape HTML visualizers. |

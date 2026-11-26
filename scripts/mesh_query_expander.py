@@ -1405,3 +1405,39 @@ class MeSHQueryExpander:
             "sec11_domain_tokens": row_tokens,
             "uncovered_tokens": uncovered,
         }
+
+    @classmethod
+    def audit_dual_path_block_symmetry(
+        cls,
+        path1_query: str,
+        path2_query: str,
+    ) -> Dict[str, Any]:
+        """
+        Symmetrical Platform/Exposure Block Inheritance Audit:
+        Verifies that Block 1 (core platform/intervention/exposure) of the complementary
+        Path 2 query inherits all free-text/platform terms declared in Block 1 of Path 1
+        unless explicitly narrowed.
+        """
+        def _extract_block1_terms(q: str) -> List[str]:
+            blocks = cls._split_top_level_and_blocks(q or "")
+            if not blocks:
+                return []
+            blk1 = re.sub(r'\[[^\]]+\]', '', blocks[0])
+            blk1 = re.sub(r'\b(?:AND|OR|NOT)\b', '|', blk1, flags=re.IGNORECASE)
+            terms = []
+            for raw in blk1.split('|'):
+                tok = raw.strip(' "\'()*').lower()
+                if tok and len(tok) >= 2 and tok not in terms:
+                    terms.append(tok)
+            return terms
+
+        p1_terms = _extract_block1_terms(path1_query)
+        p2_terms = _extract_block1_terms(path2_query)
+        p2_joined = " ".join(p2_terms)
+        missing = [t for t in p1_terms if t not in p2_terms and t.rstrip("*") not in p2_joined]
+        return {
+            "is_symmetrical": len(missing) == 0,
+            "path1_block1_terms": p1_terms,
+            "path2_block1_terms": p2_terms,
+            "missing_from_path2_block1": missing,
+        }
