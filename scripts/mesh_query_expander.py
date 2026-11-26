@@ -1305,3 +1305,63 @@ class MeSHQueryExpander:
                 else "All checked foundational papers satisfy the primary Boolean query."
             ),
         }
+
+    @classmethod
+    def to_scopus_wos_portable_query(cls, pubmed_query: str) -> str:
+        """
+        Strips PubMed-specific field tags ([MeSH Terms], [tiab], [pt], etc.)
+        while preserving parenthesized Boolean structure, wildcards, and explicit
+        AND/OR/NOT operators for Scopus and Web of Science portability.
+        """
+        portable = re.sub(
+            r'\[(?:MeSH\s*Terms|MeSH|Title/Abstract|tiab|Publication\s*Type|pt|tw|All\s*Fields)\]',
+            '',
+            pubmed_query or "",
+            flags=re.IGNORECASE,
+        )
+        portable = re.sub(r'\s{2,}', ' ', portable).strip()
+        return portable
+
+    @classmethod
+    def validate_cross_database_portability(cls, query: str) -> Dict[str, Any]:
+        """
+        Validates Boolean syntax portability across PubMed, Scopus, and Web of Science:
+        1. Balanced parentheses.
+        2. Explicit Boolean operator between adjacent parenthesized blocks.
+        3. Every AND block contains >= 1 non-MeSH free-text keyword for non-MeSH databases.
+        """
+        q = (query or "").strip()
+        issues: List[str] = []
+
+        depth = 0
+        for ch in q:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth < 0:
+                    issues.append("UNBALANCED_CLOSING_PARENTHESIS")
+                    break
+        if depth > 0:
+            issues.append("UNBALANCED_OPEN_PARENTHESIS")
+
+        if re.search(r'\)\s+\(', q):
+            issues.append("MISSING_EXPLICIT_BOOLEAN_OPERATOR_BETWEEN_BLOCKS")
+
+        blocks = cls._split_top_level_and_blocks(q)
+        for idx, blk in enumerate(blocks, 1):
+            parts = re.split(r'\bOR\b', blk, flags=re.IGNORECASE)
+            has_free_text = any(
+                not re.search(r'\[MeSH(?:\s*Terms)?\]', p, re.IGNORECASE)
+                and bool(re.search(r'[A-Za-z0-9\u0600-\u06FF]{2,}', re.sub(r'\[[^\]]+\]', '', p)))
+                for p in parts
+            )
+            if not has_free_text:
+                issues.append(f"MESH_ONLY_BLOCK_{idx}_NOT_PORTABLE_TO_SCOPUS_WOS")
+
+        return {
+            "is_portable": len(issues) == 0,
+            "issues": issues,
+            "and_blocks_count": len(blocks),
+            "scopus_wos_portable_query": cls.to_scopus_wos_portable_query(q),
+        }

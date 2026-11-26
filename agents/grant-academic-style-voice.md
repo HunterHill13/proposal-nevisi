@@ -39,6 +39,7 @@ You independently audit the narrative hygiene and syntactic rhythm of canonical 
   - At least one medium practical observation (10–15 words).
 - Rejects monotonic paragraph structures where every sentence has an identical 18–24 word cadence.
 - Breaks up overlong, clause-stacked sentences that chain 3+ dependent clauses.
+- **Intra-Sentence Redundancy Guard:** Flags and removes unintended multi-word phrase echoes (3+ content words repeated within the same sentence) introduced during surgical rewrites.
 
 ### Layer 3: Concrete Archetype-Matched Operational Grounding (Specificity Standard)
 - Replaces abstract generalizations with domain-appropriate quantitative operational parameters derived from Sections 13 and 27:

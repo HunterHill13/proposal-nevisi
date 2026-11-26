@@ -338,6 +338,74 @@ class ProposalStructureValidator:
             "directed_graph_path": "Title -> Question -> Objectives -> Hypotheses -> Variables -> Outcomes -> Design -> Analysis -> Conclusion Scope"
         }
 
+    _MUTUALLY_EXCLUSIVE_METHOD_PAIRS = [
+        (
+            "search_paradigm",
+            ("جستجوی دومسیره", "جستجوی دو مسیره", "dual-path search", "dual path search"),
+            ("جستجوی ماژولار", "modular search"),
+        ),
+        (
+            "review_vs_rct",
+            ("مرور روایتی", "مرور دامنه‌ای", "narrative review", "scoping review", "sanra", "prisma-scr"),
+            ("کارآزمایی بالینی تصادفی", "randomized controlled trial", "consort"),
+        ),
+        (
+            "observational_vs_rct",
+            ("مطالعه مقطعی", "هم‌گروهی", "مورد-شاهدی", "cross-sectional", "cohort study", "case-control"),
+            ("کارآزمایی بالینی تصادفی", "randomized controlled trial"),
+        ),
+    ]
+
+    @classmethod
+    def check_cross_section_terminology_consistency(cls, proposal_text: str) -> Dict[str, Any]:
+        """
+        Cross-Section Terminology Consistency Checker:
+        Detects stale contradictory methodological/search terms in downstream sections
+        (2, 4, 23, 26, 27) when authoritative design sections (13, 14, 22) declare
+        a mutually exclusive paradigm.
+        """
+        from core_policies import parse_proposal_sections
+        sections = parse_proposal_sections(proposal_text or "")
+        auth_text = " ".join(sections.get(s, "") for s in (13, 14, 22)).lower()
+        drifts: List[Dict[str, Any]] = []
+
+        if not auth_text.strip():
+            return {"is_consistent": True, "drifts_count": 0, "drifts": []}
+
+        negation_prefix_re = re.compile(r'(?:فاقد|بدون|عدم|غیر|نه|not|without|no)\s+$', re.IGNORECASE)
+
+        for pair_id, terms_a, terms_b in cls._MUTUALLY_EXCLUSIVE_METHOD_PAIRS:
+            has_a = any(t.lower() in auth_text for t in terms_a)
+            has_b = any(t.lower() in auth_text for t in terms_b)
+            if has_a == has_b:
+                continue
+            excluded_terms = terms_b if has_a else terms_a
+            adopted_label = terms_a[0] if has_a else terms_b[0]
+
+            for sec_num in (2, 4, 23, 26, 27):
+                sec_txt = sections.get(sec_num, "")
+                if not sec_txt:
+                    continue
+                sec_low = sec_txt.lower()
+                for stale_term in excluded_terms:
+                    idx = sec_low.find(stale_term.lower())
+                    if idx != -1:
+                        prefix = sec_low[max(0, idx - 25):idx]
+                        if negation_prefix_re.search(prefix):
+                            continue
+                        drifts.append({
+                            "pair_id": pair_id,
+                            "authoritative_term": adopted_label,
+                            "stale_term": stale_term,
+                            "section": sec_num,
+                        })
+
+        return {
+            "is_consistent": len(drifts) == 0,
+            "drifts_count": len(drifts),
+            "drifts": drifts,
+        }
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):

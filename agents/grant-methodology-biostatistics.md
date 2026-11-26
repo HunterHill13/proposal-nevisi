@@ -59,6 +59,7 @@ If the study family does not match one of these supported archetypes, the valida
    - For animal/in vitro studies: verifies Mead's degrees of freedom ($10 \le E \le 20$) and factorial power separation.
    - For `scoping_review` / `narrative_review`: verifies PRISMA-ScR / JBI PCC or SANRA quality framework and explicit omission of Cochran inference / inferential $\alpha$ & power; flags erroneous injection of $\alpha/\beta$ formulas.
    - **Cross-Modality Unit & Scale Commensurability:** Verify that comparative efficacy, dosing, or safety claims never compare raw numbers across incommensurable physical dimensions (e.g., mass dose vs viral particle/infectious titer vs molar concentration) without explicit potency or bioequivalence normalization.
+   - **Section 11 Variable Table Type-Unit Consistency:** Verify that every variable row whose reporting indicators or units contain quantitative metrics/units (`درصد`, `میانگین`, `طول`, `دوز`, `%`, `mg`, `µg`, `mm`, `IC50`) explicitly includes `کمی` in its `ماهیت داده‌ها` column.
 
 2. **Experimental Controls & Blinding:**
    - Preclinical/Cellular: mandates vehicle control (e.g., DMSO $< 0.1\%$) and cell-free blank interference controls.

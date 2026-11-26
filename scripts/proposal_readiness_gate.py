@@ -452,6 +452,30 @@ class ProposalReadinessGate:
                 if "enumeration_count_check" not in failed:
                     failed.append("enumeration_count_check")
 
+            from proposal_structure_validator import ProposalStructureValidator
+            from persian_medical_typography_linter import (
+                lint_section11_variable_table,
+                detect_intra_sentence_phrase_echo,
+            )
+            cross_sec_res = ProposalStructureValidator.check_cross_section_terminology_consistency(proposal_text_for_drift)
+            sec11_lint_res = lint_section11_variable_table(proposal_text_for_drift)
+            echo_res = detect_intra_sentence_phrase_echo(proposal_text_for_drift)
+            diagnostics["cross_section_terminology_check"] = cross_sec_res
+            diagnostics["section11_type_unit_lint"] = sec11_lint_res
+            diagnostics["intra_sentence_echo_check"] = echo_res
+            if not cross_sec_res["is_consistent"]:
+                errors.append(f"CROSS_SECTION_TERMINOLOGY_DRIFT: {cross_sec_res['drifts_count']} stale term(s) across sections.")
+                if "cross_section_terminology_check" not in failed:
+                    failed.append("cross_section_terminology_check")
+            if not sec11_lint_res["is_consistent"]:
+                errors.append(f"SECTION11_TYPE_UNIT_MISMATCH: {sec11_lint_res['violations_count']} variable row(s) with quantitative units missing 'کمی'.")
+                if "section11_type_unit_lint" not in failed:
+                    failed.append("section11_type_unit_lint")
+            if echo_res["has_echo"]:
+                errors.append(f"INTRA_SENTENCE_PHRASE_ECHO: {echo_res['echoes_count']} repeated phrase echo(es) detected.")
+                if "intra_sentence_echo_check" not in failed:
+                    failed.append("intra_sentence_echo_check")
+
         # Final Fail-Closed Decision
         can_proceed = (len(failed) == 0 and len(errors) == 0 and len(missing_inputs) == 0)
 

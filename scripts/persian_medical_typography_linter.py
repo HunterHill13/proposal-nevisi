@@ -15,7 +15,7 @@ Enforces standard academic Persian orthography:
 
 import os
 import re
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 from dataclasses import dataclass, field
 
 try:
@@ -228,3 +228,114 @@ class PersianMedicalTypographyLinter:
         )
 
 persian_medical_typography_linter = PersianMedicalTypographyLinter()
+
+
+_QUANT_UNIT_OR_METRIC_RE = re.compile(
+    r'(?:درصد|میانگین|انحراف\s*معیار|میانه|طول|دوز|تعداد|نمره|امتیاز|سن|مدت|غلظت|تیتر|نسبت|'
+    r'%|mg|µg|ug|mcg|ml|mm|cm|kg|iu|pfu|vp|mean|sd|median|iqr|auc|ic50)',
+    re.IGNORECASE,
+)
+
+
+def lint_section11_variable_table(proposal_text: str) -> Dict[str, Any]:
+    """
+    Type-Unit Semantic Linter for Section 11 variable tables:
+    Verifies that any row whose reporting indicators or units contain quantitative
+    metrics/units declares 'کمی' / 'quantitative' / 'numeric' in its data-nature column.
+    """
+    from core_policies import parse_proposal_sections
+    sec11 = parse_proposal_sections(proposal_text or "").get(11, "")
+    if not sec11:
+        return {"is_consistent": True, "violations_count": 0, "violations": []}
+
+    lines = [ln.strip() for ln in sec11.splitlines() if ln.strip().startswith("|")]
+    if len(lines) < 3:
+        return {"is_consistent": True, "violations_count": 0, "violations": []}
+
+    headers = [c.strip() for c in lines[0].strip("|").split("|")]
+    nature_idx: Optional[int] = None
+    unit_indices: List[int] = []
+    for idx, hdr in enumerate(headers):
+        h_low = hdr.lower()
+        if any(k in h_low for k in ("ماهیت", "نوع داده", "data type", "data nature")):
+            nature_idx = idx
+        if any(k in h_low for k in ("گزارش", "واحد", "مقیاس", "اندازه‌گیری", "اندازه گیری", "unit", "reporting", "scale", "metric")):
+            unit_indices.append(idx)
+
+    if nature_idx is None or not unit_indices:
+        return {"is_consistent": True, "violations_count": 0, "violations": []}
+
+    violations: List[Dict[str, Any]] = []
+    for row_ln in lines[2:]:
+        if set(row_ln.replace("|", "").replace("-", "").replace(":", "").strip()) == set():
+            continue
+        cells = [c.strip() for c in row_ln.strip("|").split("|")]
+        if len(cells) <= max([nature_idx] + unit_indices):
+            continue
+        nature_val = cells[nature_idx]
+        unit_text = " ".join(cells[u] for u in unit_indices)
+        if _QUANT_UNIT_OR_METRIC_RE.search(unit_text):
+            if not any(q in nature_val.lower() for q in ("کمی", "quantitative", "numeric", "continuous", "discrete")):
+                violations.append({
+                    "variable": cells[0] if cells else "",
+                    "data_nature": nature_val,
+                    "unit_or_reporting": unit_text,
+                })
+
+    return {
+        "is_consistent": len(violations) == 0,
+        "violations_count": len(violations),
+        "violations": violations,
+    }
+
+
+_ECHO_STOPWORDS = {
+    "در", "به", "از", "با", "و", "یا", "که", "را", "این", "آن", "برای", "بر", "تا", "است", "شد", "شود",
+    "می‌شود", "می شود", "های", "ها", "یک", "های", "the", "and", "or", "of", "in", "to", "for", "with", "by", "as", "is", "are",
+}
+
+
+def detect_intra_sentence_phrase_echo(text: str, min_words: int = 3, max_words: int = 7) -> Dict[str, Any]:
+    """
+    Intra-Sentence Redundancy Guard:
+    Detects repeated contiguous content n-grams (3-7 words) appearing >= 2 times
+    within the same sentence due to rushed surgical edits.
+    """
+    if not text or not text.strip():
+        return {"has_echo": False, "echoes_count": 0, "echoes": []}
+
+    sentences = re.split(r'[.؟!\n]+', text)
+    echoes: List[Dict[str, Any]] = []
+
+    for sent in sentences:
+        clean = re.sub(r'\[[^\]]+\]', ' ', sent)
+        clean = re.sub(r'[*_`#|]', ' ', clean).replace("\u200c", " ")
+        tokens = [t.strip('،,;:"\'()[]«»') for t in clean.split() if t.strip('،,;:"\'()[]«»')]
+        if len(tokens) < min_words * 2:
+            continue
+
+        found_in_sent = False
+        for n in range(min(max_words, len(tokens) // 2), min_words - 1, -1):
+            seen_positions: Dict[Tuple[str, ...], int] = {}
+            for i in range(len(tokens) - n + 1):
+                gram = tuple(tok.lower() for tok in tokens[i:i + n])
+                content_toks = [g for g in gram if g not in _ECHO_STOPWORDS and not g.isdigit() and len(g) > 1]
+                if len(content_toks) < 2:
+                    continue
+                if gram in seen_positions and (i - seen_positions[gram]) >= n:
+                    echoes.append({
+                        "phrase": " ".join(tokens[i:i + n]),
+                        "sentence_excerpt": sent.strip()[:140],
+                    })
+                    found_in_sent = True
+                    break
+                if gram not in seen_positions:
+                    seen_positions[gram] = i
+            if found_in_sent:
+                break
+
+    return {
+        "has_echo": len(echoes) > 0,
+        "echoes_count": len(echoes),
+        "echoes": echoes,
+    }
