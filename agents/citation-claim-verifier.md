@@ -56,8 +56,10 @@ You independently inspect `proposal.md` and the research dossier (`PROPOSAL_RESE
 
 ---
 
-## 3. Granular Domain-Claim & Entity Precision Audit
-For every cited claim `[n]` and methodological statement, verify:
-1. **Exact Construct / Arm Identity:** Never substitute sibling candidates or constructs (e.g., `BNT162b1` vs. `BNT162b2`, distinct vaccine platforms, or different strains) when citing a trial or preclinical paper.
-2. **Exact Trial Timepoints & Follow-Up Windows:** Verify median follow-up durations, dose schedules, and confidence intervals match the abstract/full-text passage verbatim (e.g., `3.7` months vs. `12` months).
-3. **Biosafety & Technical Standards:** Verify biosafety levels (`BSL-2` vs. `BSL-3` for specific viral agents/assays) and software versioning (e.g., Clarivate dropped the `X` prefix after EndNote X9: `EndNote 20` / `EndNote 21`, never `EndNote X20`).
+## 3. Universal Sub-Claim & Entity Precision Audit (Topic-Agnostic)
+For every cited claim `[n]` and technical/methodological statement across any biomedical domain, verify all 5 precision axes against the retrieved source text and official standards:
+1. **Exact Intervention, Construct & Model Identity:** Never substitute sibling compounds, formulations, biological constructs, viral/bacterial strains, cell lines, or device models for the exact entity tested in the cited source.
+2. **Exact Quantitative Parameters & Timepoints:** Verify all numerical endpoints, effect sizes, confidence intervals, dosing schedules, and follow-up durations verbatim against the abstract/full-text passage; never extrapolate an interim or short-term window to a different timeframe.
+3. **Population, Tissue & Setting Boundaries:** Confirm that species, disease stage, clinical/preclinical model, and comparator arms in the manuscript match the cited evidence without silent scope expansion.
+4. **Technical, Biosafety & Software Nomenclature:** Verify official names and version schemes of software tools, instruments, assays, reporting guidelines, and biosafety/regulatory classifications; flag any fabricated version prefixes or mismatched containment/regulatory levels.
+5. **No Extrapolation Beyond Source Scope:** Flag any claim that turns a secondary, subgroup, or mechanistic finding into a definitive primary efficacy claim.

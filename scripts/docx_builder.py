@@ -784,7 +784,8 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
             ("location", "study_location"),
         ]:
             if src.get(src_k):
-                resolved_meta[dst_k] = str(src[src_k])
+                val_str = str(src[src_k]).strip()
+                resolved_meta[dst_k] = _truncate_word_safe(val_str, max_len=110) if dst_k == "study_location" else val_str
 
     if spec_override:
         _apply_cover_overrides(spec_override)

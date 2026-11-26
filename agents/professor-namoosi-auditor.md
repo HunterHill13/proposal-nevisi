@@ -43,7 +43,7 @@ If all Hard Constraints pass, audit qualitative and structural criteria:
 2. **Vancouver Monotonic Order:** Citations start at `[1]` and increment sequentially without gaps or orphan references.
 3. **Epistemic Honesty:** Publication bias statement included in Sections 3 and 26 if no negative/null studies were identified.
 4. **Sentence Burstiness:** Sentence length distribution exhibits healthy variance ($\sigma \ge 8.0$).
-5. **DOCX Cover Page & Inspection Verification:** Inspect `DOCX_INSPECTION_REPORT.json` (`hard_05_pass: true`, `hard_07_pass: true`), `cover_metadata_summary` (confirming `کهن‌الگوی متدولوژیک` and `چارچوب ارزیابی نقادانه` match `PROPOSAL_SPEC.json` and Section 14, e.g. `Narrative Review` / `SANRA` is not mislabeled `PRISMA-ScR & JBI`), and `cover_truncated_fields == []` (zero mid-word `...` truncation).
+5. **DOCX Cover Page & Inspection Verification:** Inspect `DOCX_INSPECTION_REPORT.json` (`hard_05_pass: true`, `hard_07_pass: true`), `cover_metadata_summary` (confirming `کهن‌الگوی متدولوژیک` and `چارچوب ارزیابی نقادانه` strictly match `PROPOSAL_SPEC.json` and Section 14 across all archetypes with zero fallback drift to another framework), and `cover_truncated_fields == []` (zero mid-word truncation).
 
 ---
 
