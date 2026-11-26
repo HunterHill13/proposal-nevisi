@@ -1,10 +1,10 @@
 ---
 name: proposal-nevisi
-description: Autonomous Medical Research Proposal Writing Engine (v14.3.0) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
-version: 14.3.0
+description: Autonomous Medical Research Proposal Writing Engine (v14.3.1) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
+version: 14.3.1
 ---
 
-# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.0)
+# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.1)
 
 `proposal-nevisi` is an autonomous scientific engineering skill designed to generate publication-grade, evidence-grounded medical research proposals adhering to the 28 canonical sections of the Iranian Ministry of Health (*Pajooheshyar*) portal.
 

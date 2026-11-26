@@ -52,3 +52,12 @@ You independently inspect `proposal.md` and the research dossier (`PROPOSAL_RESE
   ]
 }
 ```
+
+
+---
+
+## 3. Granular Domain-Claim & Entity Precision Audit
+For every cited claim `[n]` and methodological statement, verify:
+1. **Exact Construct / Arm Identity:** Never substitute sibling candidates or constructs (e.g., `BNT162b1` vs. `BNT162b2`, distinct vaccine platforms, or different strains) when citing a trial or preclinical paper.
+2. **Exact Trial Timepoints & Follow-Up Windows:** Verify median follow-up durations, dose schedules, and confidence intervals match the abstract/full-text passage verbatim (e.g., `3.7` months vs. `12` months).
+3. **Biosafety & Technical Standards:** Verify biosafety levels (`BSL-2` vs. `BSL-3` for specific viral agents/assays) and software versioning (e.g., Clarivate dropped the `X` prefix after EndNote X9: `EndNote 20` / `EndNote 21`, never `EndNote X20`).

@@ -94,6 +94,18 @@
     "cover_page_present": {
       "type": "boolean"
     },
+    "cover_metadata_summary": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "cover_truncated_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "font_verified": {
       "type": "boolean"
     },

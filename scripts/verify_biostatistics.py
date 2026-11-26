@@ -93,6 +93,8 @@ class SampleSizeCalculator:
                 canonical = "diagnostic"
             elif "usability" in fam or "digital_health" in fam:
                 canonical = "usability"
+            elif "narrative" in fam:
+                canonical = "narrative_review"
             elif any(t in fam for t in ("scoping", "systematic", "review", "synthesis")):
                 canonical = "scoping_review"
 
@@ -288,6 +290,17 @@ class SampleSizeCalculator:
                     f"بر اساس مدل کشف خطای نیلسن-لاندائور ({n_formative} ارزیاب/کاربر در فاز اکتشافی) و پرسشنامه استاندارد SUS ({n_sus} کاربر)، "
                     f"مجموع حجم نمونه برابر با {total_n} نفر تعیین شد."
                 ),
+            )
+
+        if canonical == "narrative_review":
+            return SampleSizeCalculationResult(
+                study_family=canonical,
+                formula_id="SANRA_NARRATIVE_SYNTHESIS",
+                total_n=None,
+                per_arm_n=None,
+                parameters_used={"framework": "SANRA / Narrative Review"},
+                latex_equation="",
+                persian_justification="در مطالعات مرور روایتی (Narrative Review)، محاسبه حجم نمونه آماری موضوعیت ندارد و شواهد بر اساس جستجوی هدفمند و ارزیابی کیفی متون معتبر سنتز می‌شوند.",
             )
 
         if canonical == "scoping_review":
@@ -499,9 +512,12 @@ class BiostatisticalValidator:
                 metrics["claimed_n"] = n_calc
 
         # ---------------------------------------------------------
-        # Archetype 3: In Vivo Animal Models
+        # Archetype 3: In Vivo Animal Models (word-boundary safe so "rat" != "narrative")
         # ---------------------------------------------------------
-        elif any(term in family_clean for term in ["in_vivo", "animal", "rat", "mice", "خرگوش", "موش"]):
+        elif (
+            re.search(r'\b(?:in_vivo|in\s+vivo|animal|animals|rat|rats|mice|mouse)\b', family_clean)
+            or any(term in family_clean for term in ["خرگوش", "موش"])
+        ):
             metrics["formula_type"] = "Festing & Mead's Resource Allocation Equation (E = N - B - T)"
             has_mead = bool(re.search(r'(mead|مید|e\s*=\s*n|تخصیص\s+منابع|درجه\s+آزادی|festing)', sec_lower))
             metrics["formula_found"] = has_mead
@@ -598,8 +614,18 @@ class BiostatisticalValidator:
                 strengths.append("Nielsen-Landauer defect discovery model + SUS sample size verified for usability evaluation.")
 
         # ---------------------------------------------------------
-        # Archetype 7: Scoping Review / Systematic Review / Evidence Synthesis
+        # Archetype 7: Narrative Review / Scoping Review / Evidence Synthesis
         # ---------------------------------------------------------
+        elif family_clean == "narrative_review" or ("narrative" in family_clean and "review" in family_clean):
+            metrics["formula_type"] = "SANRA Narrative Synthesis Framework"
+            has_narrative_basis = bool(re.search(r'(sanra|مرور\s+روایتی|روایی|pubmed|scopus|جستجو|سنتز|اشباع)', sec_lower))
+            metrics["formula_found"] = has_narrative_basis
+            metrics["calculated_benchmark_n"] = claimed_n if claimed_n else 30
+            if not has_narrative_basis:
+                issues.append("MISSING_NARRATIVE_SYNTHESIS_CRITERIA: Narrative review section does not document literature search or SANRA synthesis criteria.")
+            else:
+                strengths.append("Narrative review protocol follows SANRA synthesis principles (statistical sample size formula not applicable).")
+
         elif any(term in family_clean for term in ["scoping", "systematic", "review", "synthesis", "مرور"]):
             metrics["formula_type"] = "PRISMA-ScR / JBI Search Comprehensiveness & Saturation Framework"
             has_prisma_or_jbi = bool(re.search(r'(prisma|jbi|تکنیک\s+اشباع|saturation|غربالگری|غربال|پایگاه|rayyan|چک‌لیست|سنتز)', sec_lower))
@@ -625,7 +651,10 @@ class BiostatisticalValidator:
             issues.append(f"UNSUPPORTED_STUDY_FAMILY: Study family '{study_family}' does not match recognized biostatistical validation archetypes (health_systems, epidemiological, clinical_rct, in_vivo, in_vitro, diagnostic, usability, scoping_review).")
 
         # General alpha / power audit (Only applicable to inferential hypothesis testing studies)
-        is_review = any(term in family_clean for term in ["scoping", "systematic", "review", "synthesis", "مرور"])
+        is_review = (
+            family_clean == "narrative_review"
+            or any(term in family_clean for term in ["scoping", "systematic", "review", "synthesis", "narrative", "مرور"])
+        )
         is_usability = any(term in family_clean for term in ["usability", "service_design", "digital_health", "کاربردپذیری"])
         claims_comparative_test = any(
             k in sec_lower for k in ["مقایسه دو گروه", "گروه کنترل", "تفاوت معنادار", "anova", "t-test", "mann-whitney", "کارآزمایی", "comparative trial"]

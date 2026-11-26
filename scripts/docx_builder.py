@@ -465,6 +465,10 @@ def render_styled_table(doc, table_lines):
     doc.add_paragraph().paragraph_format.space_after = Pt(6)
 
 _ARCHETYPE_COVER_MAP: Dict[str, Dict[str, str]] = {
+    "narrative_review": {
+        "archetype_label": "مرور روایتی ساختاریافته و سنتز شواهد (Narrative Review)",
+        "appraisal_framework": "ارزیابی کیفی مقالات مرور روایتی بر مبنای مقیاس بین‌المللی SANRA",
+    },
     "scoping_review": {
         "archetype_label": "مرور دامنه‌ای نقادانه و سنتز شواهد (PRISMA-ScR & JBI Framework)",
         "appraisal_framework": "عدم ارزیابی ریسک سوگیری فردی به دلیل ماهیت نگاشت شواهد (مطابق راهنمای رسمی PRISMA-ScR و JBI)",
@@ -502,6 +506,17 @@ _ARCHETYPE_COVER_MAP: Dict[str, Dict[str, str]] = {
         "appraisal_framework": "چارچوب ممیزی علمی و بیواستاتیک متناسب با طراحی مطالعه",
     },
 }
+
+
+def _truncate_word_safe(text: str, max_len: int = 110) -> str:
+    """Truncates text cleanly on a word boundary without cutting mid-word."""
+    clean = re.sub(r'\s+', ' ', str(text or "")).strip()
+    if len(clean) <= max_len:
+        return clean
+    cut = clean[:max_len].rsplit(' ', 1)[0].strip()
+    if not cut:
+        cut = clean[:max_len].strip()
+    return cut + "..."
 
 
 def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
@@ -578,7 +593,7 @@ def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
             clean_loc = re.sub(r'^[*▪•\-\s]+', '', loc_line).replace("**", "").strip()
             if clean_loc and len(clean_loc) > 8 and not clean_loc.startswith("<!--"):
                 first_sent = re.split(r'[\.\n]', clean_loc)[0].strip()
-                study_location = first_sent[:107] + "..." if len(first_sent) > 110 else first_sent
+                study_location = _truncate_word_safe(first_sent, max_len=110)
                 break
 
     sec_cnt = len(sections)
@@ -725,8 +740,9 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
         md_text = f.read()
 
     resolved_meta = extract_proposal_metadata(md_text)
-    # Sibling PROPOSAL_SPEC.json / PROPOSAL_RESEARCH_DOSSIER.json lookup
+    # Sibling PROPOSAL_SPEC.json / PROPOSAL_RESEARCH_DOSSIER.json lookup + explicit key normalization
     md_dir = os.path.dirname(os.path.abspath(md_path))
+    spec_override: Dict[str, Any] = {}
     for sib_name in ("PROPOSAL_SPEC.json", "PROPOSAL_RESEARCH_DOSSIER.json"):
         sib_path = os.path.join(md_dir, sib_name)
         if os.path.exists(sib_path):
@@ -734,15 +750,44 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
                 with open(sib_path, "r", encoding="utf-8") as sf:
                     sib_data = json.load(sf)
                 if isinstance(sib_data, dict):
-                    for k in ("title_en", "english_title", "research_title_en", "title_fa", "fa_title", "university", "department"):
-                        if sib_data.get(k) and not resolved_meta.get(k):
-                            resolved_meta[k] = str(sib_data[k])
-                    if sib_data.get("research_title_en") and not resolved_meta.get("english_title"):
-                        resolved_meta["english_title"] = str(sib_data["research_title_en"])
+                    spec_override.update(sib_data)
             except Exception:
                 pass
     if meta_info:
-        resolved_meta.update({k: v for k, v in meta_info.items() if v})
+        spec_override.update({k: v for k, v in meta_info.items() if v is not None})
+
+    def _apply_cover_overrides(src: Dict[str, Any]):
+        from core_policies import _normalize_explicit_archetype_token
+        for k in ("title_en", "english_title", "research_title_en", "title_fa", "fa_title", "university", "department"):
+            if src.get(k):
+                resolved_meta[k] = str(src[k])
+        if src.get("research_title_en") and not resolved_meta.get("english_title"):
+            resolved_meta["english_title"] = str(src["research_title_en"])
+        if src.get("title_en") and not resolved_meta.get("english_title"):
+            resolved_meta["english_title"] = str(src["title_en"])
+        raw_arch = src.get("study_family") or src.get("archetype_key") or src.get("archetype") or src.get("framework") or src.get("study_type")
+        if raw_arch:
+            arch_key = _normalize_explicit_archetype_token(str(raw_arch))
+            if arch_key and arch_key in _ARCHETYPE_COVER_MAP:
+                resolved_meta["archetype_key"] = arch_key
+                resolved_meta["archetype_label"] = _ARCHETYPE_COVER_MAP[arch_key]["archetype_label"]
+                resolved_meta["appraisal_framework"] = _ARCHETYPE_COVER_MAP[arch_key]["appraisal_framework"]
+        for src_k, dst_k in [
+            ("project_category", "project_category"),
+            ("project_type", "project_category"),
+            ("archetype_label", "archetype_label"),
+            ("appraisal_framework", "appraisal_framework"),
+            ("domain_label", "domain_label"),
+            ("study_location", "study_location"),
+            ("research_setting", "study_location"),
+            ("setting", "study_location"),
+            ("location", "study_location"),
+        ]:
+            if src.get(src_k):
+                resolved_meta[dst_k] = str(src[src_k])
+
+    if spec_override:
+        _apply_cover_overrides(spec_override)
 
     lines = md_text.splitlines()
 
@@ -1037,6 +1082,21 @@ class DocxBuilder:
         first_page_header_suppressed = all(bool(s.different_first_page_header_footer) for s in doc.sections) if doc.sections else False
         cover_page_present = any("پروپوزال طرح پژوهشی" in p.text or "عنوان فارسی" in p.text for p in doc.paragraphs[:15]) or (tables_count > 0)
 
+        cover_metadata_summary: Dict[str, str] = {}
+        cover_truncated_fields: List[str] = []
+        for tbl in doc.tables[:4]:
+            if len(tbl.rows) >= 2 and len(tbl.rows[0].cells) >= 2:
+                for row in tbl.rows[1:]:
+                    if len(row.cells) >= 2:
+                        k_txt = row.cells[0].text.strip()
+                        v_txt = row.cells[1].text.strip()
+                        if k_txt:
+                            cover_metadata_summary[k_txt] = v_txt
+                            if v_txt.endswith("...") or v_txt.endswith("…"):
+                                cover_truncated_fields.append(k_txt)
+                if cover_metadata_summary:
+                    break
+
         is_28_section = (max(h1_numbers) > 14) if h1_numbers else False
         if is_28_section:
             sections_present = len(h1_headings) >= 28
@@ -1087,6 +1147,8 @@ class DocxBuilder:
             "all_rows_have_cantSplit": all_rows_have_cantSplit,
             "first_page_header_suppressed": first_page_header_suppressed,
             "cover_page_present": cover_page_present,
+            "cover_metadata_summary": cover_metadata_summary,
+            "cover_truncated_fields": cover_truncated_fields,
             "font_verified": has_expected_font,
             "hard_05_pass": hard_05_pass,
             "hard_07_pass": hard_07_pass,

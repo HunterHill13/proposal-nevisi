@@ -1372,6 +1372,8 @@ def _normalize_explicit_archetype_token(raw_val: str) -> Optional[str]:
     if not raw_val:
         return None
     val = raw_val.strip().lower()
+    if any(k in val for k in ("narrative_review", "narrative", "sanra")):
+        return "narrative_review"
     if any(k in val for k in ("scoping", "evidence_synthesis", "prisma_scr", "jbi_review")):
         return "scoping_review"
     if any(k in val for k in ("usability", "digital_health", "nielsen", "mhealth")):
@@ -1439,6 +1441,12 @@ def classify_study_archetype(
         " ",
         combined,
     )
+
+    if (
+        re.search(r"\b(?:narrative[_\s]+review|narrative[_\s]+synthesis|\bsanra\b)\b", combined)
+        or any(k in combined for k in ("مرور روایتی", "مرور روایی"))
+    ):
+        return "narrative_review"
 
     if (
         re.search(r"\b(?:scoping\s+review|systematic\s+review|prisma-?scr|\bjbi\b|evidence\s+synthesis|umbrella\s+review|rapid\s+review)\b", combined)

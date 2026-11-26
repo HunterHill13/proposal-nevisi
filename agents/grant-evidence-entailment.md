@@ -47,6 +47,9 @@ You independently audit the empirical grounding of statements in:
 * **2.6 to 4.0 (Revision Required):** Citation drift detected (parallel findings cited as direct evidence) or unreferenced orphan bibliography entries.
 * **4.1 to 9.0 (Unfundable / Fatal Flaw):** Unverifiable citations, fabricated DOIs, or severe factual contradictions against referenced abstracts.
 
+### Granular Entity, Construct & Version Precision
+Audit cited passages for sub-claim drift: exact construct/vaccine arm names (`BNT162b1` vs. `BNT162b2`), exact follow-up durations, biosafety levels (`BSL-2` vs. `BSL-3`), and software naming/versioning (`EndNote 20/21`, never `X20`).
+
 ---
 
 ## 4. Deliverable Report Schema
