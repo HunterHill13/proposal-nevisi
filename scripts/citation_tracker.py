@@ -703,3 +703,66 @@ def audit_vancouver_6_author_format(proposal_text: str) -> Dict[str, Any]:
         "violations": violations,
     }
 
+
+def audit_vancouver_range_and_sentence_case(proposal_text: str) -> Dict[str, Any]:
+    """
+    Vancouver Range Compression & Sentence-Case Auditor:
+    1. Flags uncompressed >=3 consecutive citations (e.g., [1, 2, 3] instead of [1-3]).
+    2. Flags Title Case drift in Section 28 English article titles (Vancouver requires Sentence case).
+    """
+    body = re.split(r'^#{1,3}\s*(?:بخش\s*)?(?:۲۸|28)\.', proposal_text or "", maxsplit=1, flags=re.MULTILINE)[0]
+    uncompressed_ranges: List[Dict[str, Any]] = []
+    for m in re.finditer(r'\[([0-9,\s]+)\]', body):
+        nums = [int(x.strip()) for x in m.group(1).split(",") if x.strip().isdigit()]
+        if len(nums) >= 3:
+            nums_sorted = sorted(set(nums))
+            consec = 1
+            for k in range(1, len(nums_sorted)):
+                if nums_sorted[k] == nums_sorted[k - 1] + 1:
+                    consec += 1
+                    if consec >= 3:
+                        uncompressed_ranges.append({
+                            "marker": m.group(0),
+                            "suggested": f"[{nums_sorted[0]}-{nums_sorted[-1]}]",
+                        })
+                        break
+                else:
+                    consec = 1
+
+    title_case_drifts: List[Dict[str, Any]] = []
+    from core_policies import parse_proposal_sections
+    sec28 = parse_proposal_sections(proposal_text or "").get(28, "")
+    if not sec28:
+        m_ref = re.search(r'^#{1,3}\s*(?:بخش\s*)?(?:۲۸|28|۱۴|14)[\.\:\s].*$', proposal_text or "", re.MULTILINE)
+        if m_ref:
+            sec28 = (proposal_text or "")[m_ref.end():]
+
+    for line in sec28.splitlines():
+        ln = line.strip()
+        if not re.match(r'^(?:\[\d+\]|\d+[.)])\s+', ln):
+            continue
+        # Strip leading reference number before splitting into Author. Title. Journal.
+        ln_body = re.sub(r'^(?:\[\d+\]|\d+[.)])\s+', '', ln)
+        parts = [p.strip() for p in ln_body.split('. ') if p.strip()]
+        if len(parts) < 3:
+            continue
+        title_cand = parts[1]
+        if title_cand.lower() in ("et al", "al"):
+            title_cand = parts[2] if len(parts) > 2 else ""
+        words = [w.strip('.,:;()[]"\'') for w in title_cand.split() if len(w.strip('.,:;()[]"\'')) >= 4]
+        non_acro = [w for w in words if not w.isupper() and re.match(r'^[A-Za-z]', w)]
+        if len(non_acro) >= 4:
+            cap_count = sum(1 for w in non_acro[1:] if w[0].isupper())
+            if cap_count / max(1, len(non_acro[1:])) >= 0.7:
+                title_case_drifts.append({
+                    "title_excerpt": title_cand[:100],
+                    "capitalized_ratio": round(cap_count / max(1, len(non_acro[1:])), 2),
+                })
+
+    is_compliant = (len(uncompressed_ranges) == 0 and len(title_case_drifts) == 0)
+    return {
+        "is_compliant": is_compliant,
+        "uncompressed_ranges": uncompressed_ranges,
+        "title_case_drifts": title_case_drifts,
+    }
+

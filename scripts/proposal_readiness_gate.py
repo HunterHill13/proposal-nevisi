@@ -483,11 +483,17 @@ class ProposalReadinessGate:
                 if "temporal_structural_parity" not in failed:
                     failed.append("temporal_structural_parity")
 
-            from citation_tracker import detect_uncited_factual_claims, audit_vancouver_6_author_format
+            from citation_tracker import (
+                detect_uncited_factual_claims,
+                audit_vancouver_6_author_format,
+                audit_vancouver_range_and_sentence_case,
+            )
             uncited_res = detect_uncited_factual_claims(proposal_text_for_drift)
             v6_res = audit_vancouver_6_author_format(proposal_text_for_drift)
+            v_range_res = audit_vancouver_range_and_sentence_case(proposal_text_for_drift)
             diagnostics["uncited_factual_claims_check"] = uncited_res
             diagnostics["vancouver_6_author_check"] = v6_res
+            diagnostics["vancouver_range_sentence_case_check"] = v_range_res
             if uncited_res["has_uncited_claims"]:
                 errors.append(f"POST_EDIT_UNCITED_CLAIMS: {uncited_res['uncited_count']} uncited empirical claim(s) in Sec 2-4.")
                 if "uncited_factual_claims_check" not in failed:
@@ -496,6 +502,10 @@ class ProposalReadinessGate:
                 errors.append(f"PREMATURE_ET_AL_UNDER_6_AUTHORS: {v6_res['violations_count']} bibliography entry(ies) abbreviate before 6 authors.")
                 if "vancouver_6_author_check" not in failed:
                     failed.append("vancouver_6_author_check")
+            if not v_range_res["is_compliant"]:
+                errors.append("VANCOUVER_RANGE_OR_SENTENCE_CASE_DRIFT: Uncompressed [1, 2, 3] ranges or Title Case article titles detected.")
+                if "vancouver_range_sentence_case_check" not in failed:
+                    failed.append("vancouver_range_sentence_case_check")
 
         # Final Fail-Closed Decision
         can_proceed = (len(failed) == 0 and len(errors) == 0 and len(missing_inputs) == 0)

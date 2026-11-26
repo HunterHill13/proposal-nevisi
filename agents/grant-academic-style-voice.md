@@ -41,6 +41,7 @@ You independently audit the narrative hygiene and syntactic rhythm of canonical 
 - Breaks up overlong, clause-stacked sentences that chain 3+ dependent clauses.
 - **Intra-Sentence Redundancy Guard:** Flags and removes unintended multi-word phrase echoes (3+ content words repeated within the same sentence) introduced during surgical rewrites.
 - **Translational Terminology Precision & Zero Meta-Jargon:** Enforces strict distinction between clinical `Efficacy` vs real-world `Effectiveness`, statistical `Generalizability` vs `Translational Scalability`, and quality-appraisal tools (`SANRA`, `QUADAS-2`, `RoB-2`) vs data-extraction tools; prohibits meta-systemic template phrases (`هم‌تراز با بخش ۲۷`, `کهن‌الگوی متدولوژیک`) in manuscript prose.
+- **Section 11 Variable Table Quality:** Enforces 1-to-1 coverage between declared variable components and reporting indicators/units, generic scientific class names instead of standalone commercial brand names (unless qualified with «نظیر ...»), and explicit expansion of all specialized acronyms in Section 11 or table footnotes.
 
 ### Layer 3: Concrete Archetype-Matched Operational Grounding (Specificity Standard)
 - Replaces abstract generalizations with domain-appropriate quantitative operational parameters derived from Sections 13 and 27:

@@ -237,14 +237,25 @@ _QUANT_UNIT_OR_METRIC_RE = re.compile(
 )
 
 
+_STANDARD_SEC11_ACRONYMS = {
+    "WHO", "FDA", "EMA", "GMP", "PCR", "ELISA", "RNA", "DNA", "MRNA", "AUC", "IC50",
+    "OR", "HR", "RR", "CI", "SD", "IQR", "SUS", "SANRA", "JBI", "PRISMA", "CONSORT",
+    "STROBE", "QUADAS", "NOS", "GRADE", "OSF", "IRB", "HIV", "HBV", "HCV", "COVID",
+    "RSV", "LNP", "UTR", "SCCS", "VAERS", "VSD", "MHRA", "AE", "SAE", "VE", "PE",
+}
+
+
 def lint_section11_variable_table(proposal_text: str) -> Dict[str, Any]:
     """
-    Type-Unit Semantic Linter for Section 11 variable tables:
-    Verifies that any row whose reporting indicators or units contain quantitative
-    metrics/units declares 'کمی' / 'quantitative' / 'numeric' in its data-nature column.
+    Type-Unit & Quality Semantic Linter for Section 11 variable tables:
+    1. Verifies any row with quantitative reporting/unit tokens declares 'کمی' / 'quantitative'.
+    2. Flags rows with empty/missing reporting indicator cells.
+    3. Flags undefined uppercase acronyms in Section 11 not expanded in Sec 5 or Sec 11.
     """
     from core_policies import parse_proposal_sections
-    sec11 = parse_proposal_sections(proposal_text or "").get(11, "")
+    sections = parse_proposal_sections(proposal_text or "")
+    sec11 = sections.get(11, "")
+    sec5 = sections.get(5, "")
     if not sec11:
         return {"is_consistent": True, "violations_count": 0, "violations": []}
 
@@ -265,6 +276,8 @@ def lint_section11_variable_table(proposal_text: str) -> Dict[str, Any]:
     if nature_idx is None or not unit_indices:
         return {"is_consistent": True, "violations_count": 0, "violations": []}
 
+    defined_acronyms = set(re.findall(r'\(([A-Z][A-Za-z0-9\-]{1,10})\)', sec5 + "\n" + sec11))
+
     violations: List[Dict[str, Any]] = []
     for row_ln in lines[2:]:
         if set(row_ln.replace("|", "").replace("-", "").replace(":", "").strip()) == set():
@@ -272,14 +285,33 @@ def lint_section11_variable_table(proposal_text: str) -> Dict[str, Any]:
         cells = [c.strip() for c in row_ln.strip("|").split("|")]
         if len(cells) <= max([nature_idx] + unit_indices):
             continue
+        var_name = cells[0] if cells else ""
         nature_val = cells[nature_idx]
-        unit_text = " ".join(cells[u] for u in unit_indices)
+        unit_text = " ".join(cells[u] for u in unit_indices).strip()
+
+        if var_name and (not unit_text or unit_text in ("-", "—", "N/A")):
+            violations.append({
+                "issue_type": "MISSING_REPORTING_METRIC",
+                "variable": var_name,
+                "data_nature": nature_val,
+                "unit_or_reporting": unit_text,
+            })
+
         if _QUANT_UNIT_OR_METRIC_RE.search(unit_text):
             if not any(q in nature_val.lower() for q in ("کمی", "quantitative", "numeric", "continuous", "discrete")):
                 violations.append({
-                    "variable": cells[0] if cells else "",
+                    "issue_type": "TYPE_UNIT_MISMATCH",
+                    "variable": var_name,
                     "data_nature": nature_val,
                     "unit_or_reporting": unit_text,
+                })
+
+        for acr in re.findall(r'\b([A-Z]{2,8})\b', row_ln):
+            if acr not in _STANDARD_SEC11_ACRONYMS and acr not in defined_acronyms:
+                violations.append({
+                    "issue_type": "UNDEFINED_ACRONYM_IN_SECTION11",
+                    "variable": var_name,
+                    "acronym": acr,
                 })
 
     return {

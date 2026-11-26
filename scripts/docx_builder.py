@@ -217,6 +217,7 @@ def add_bidi_text(p, text, font_name="Dubai", size_pt=10.5, bold=False, italic=F
             add_r(p, tok, font_name=font_name, size_pt=size_pt, bold=bold, italic=italic, color_rgb=color_rgb, is_rtl=True)
 
 def add_formatted_bidi_text(p, text, font_name="Dubai", size_pt=10.5, default_bold=False, default_italic=False, color_rgb=(0x2D, 0x37, 0x48)):
+    text = re.sub(r'`([^`\n]+)`', r'\1', str(text or ""))
     segments = re.split(r'(\*\*.*?\*\*|(?<![A-Za-z0-9])\*[^\*\n]+?\*(?![A-Za-z0-9]))', text)
     for seg in segments:
         if not seg:
@@ -1025,7 +1026,7 @@ class DocxBuilder:
 
         digits_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
         latex_leak_re = re.compile(r'\\(?:frac|sqrt|sum|prod|int|alpha|beta|gamma|sigma|Delta|pm|times|cdot|leq|geq|approx|neq)\b|\$\$')
-        md_leak_re = re.compile(r'(?:\*\*[^*]+\*\*|^#{1,4}\s+)')
+        md_leak_re = re.compile(r'(?:\*\*[^*]+\*\*|^#{1,4}\s+|`[^`\n]+`)')
 
         for p in doc.paragraphs:
             p_xml = p._p.xml

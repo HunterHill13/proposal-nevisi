@@ -1348,6 +1348,10 @@ class MeSHQueryExpander:
         if re.search(r'\)\s+\(', q):
             issues.append("MISSING_EXPLICIT_BOOLEAN_OPERATOR_BETWEEN_BLOCKS")
 
+        quoted_phrases = [seg for idx, seg in enumerate(q.split('"')) if idx % 2 == 1]
+        if any("(" in phr or ")" in phr for phr in quoted_phrases):
+            issues.append("PARENTHESES_INSIDE_QUOTED_PHRASE")
+
         blocks = cls._split_top_level_and_blocks(q)
         if len(blocks) > 3:
             issues.append(f"EXCESS_AND_BLOCKS_OVER_CONSTRAINED_{len(blocks)}_GT_3")

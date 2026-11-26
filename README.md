@@ -1,10 +1,10 @@
 # Proposal-Nevisi 🔬📄
-### Universal Evidence-Driven Medical Research, Cognitive Study Section Panel & Autonomous Proposal Pipeline (v14.3.6)
-### موتور خودکار و جامع پژوهش زیست‌پزشکی، هیئت داوران گرنت ۷ پرسونایی شناختی، جستجوی دومسیره ضدسوگیری، تزاروس ۱۲۴ عنوانی MeSH، ممیزی تطبیقی QUADAS-2/STROBE/PRISMA-ScR و تدوین پروپوزال‌های علوم پزشکی (نسخه ۱۴.۳.۶)
+### Universal Evidence-Driven Medical Research, Cognitive Study Section Panel & Autonomous Proposal Pipeline (v14.3.7)
+### موتور خودکار و جامع پژوهش زیست‌پزشکی، هیئت داوران گرنت ۷ پرسونایی شناختی، جستجوی دومسیره ضدسوگیری، تزاروس ۱۲۴ عنوانی MeSH، ممیزی تطبیقی QUADAS-2/STROBE/PRISMA-ScR و تدوین پروپوزال‌های علوم پزشکی (نسخه ۱۴.۳.۷)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
-[![Version: 14.3.6](https://img.shields.io/badge/Version-14.3.6-blue.svg)](VERSION)
+[![Version: 14.3.7](https://img.shields.io/badge/Version-14.3.7-blue.svg)](VERSION)
 [![Unified Tests: 569+ Passed](https://img.shields.io/badge/Unified%20Tests-569%2B%20Passed-success.svg)](#unified-multi-tier-test-harness)
 [![Master Release Gate: Passed](https://img.shields.io/badge/Master%20Gate-100%25%20Verified-success.svg)](#master-release-gate-43-criteria)
 [![Pajooheshyar 28 Sections Compliant](https://img.shields.io/badge/Pajooheshyar-28%20Sections%20Complete-teal.svg)](#layer-2-structural-compliance)
