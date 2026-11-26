@@ -181,9 +181,9 @@ class CitationTracker:
     def get_citation_mapping(self) -> Dict[str, int]:
         """Returns mapping from citation_id to Vancouver integer number."""
         mapping = {}
-        for idx, cid in enumerate(self._appearance_order, 1):
-            if cid in self._registered_references:
-                mapping[cid] = idx
+        registered_order = [cid for cid in self._appearance_order if cid in self._registered_references]
+        for idx, cid in enumerate(registered_order, 1):
+            mapping[cid] = idx
         return mapping
 
     def validate(self) -> ValidationResult:
@@ -326,19 +326,25 @@ class CitationTracker:
         # Unused references check
         unused_keys = [k for k in bibliography.keys() if k not in seen_keys]
 
-        # Duplicate references check (by DOI or PMID)
-        seen_identifiers = {}
+        # Duplicate references check (by DOI and PMID independently)
+        seen_dois = {}
+        seen_pmids = {}
         duplicate_count = 0
         for k, v in bibliography.items():
-            doi = v.get("doi") or v.get("canonical_doi")
-            pmid = v.get("pmid") or v.get("canonical_pmid")
-            ident = f"doi:{doi}" if doi else (f"pmid:{pmid}" if pmid else None)
-            if ident:
-                if ident in seen_identifiers:
+            doi = str(v.get("doi") or v.get("canonical_doi") or "").strip().lower()
+            pmid = str(v.get("pmid") or v.get("canonical_pmid") or "").strip()
+            if doi:
+                if doi in seen_dois:
                     duplicate_count += 1
-                    errors.append(f"DUPLICATE_REFERENCE: شناسه {ident} هم در {seen_identifiers[ident]} و هم در {k} تکرار شده است.")
+                    errors.append(f"DUPLICATE_REFERENCE: شناسه doi:{doi} هم در {seen_dois[doi]} و هم در {k} تکرار شده است.")
                 else:
-                    seen_identifiers[ident] = k
+                    seen_dois[doi] = k
+            if pmid:
+                if pmid in seen_pmids and seen_pmids[pmid] != k:
+                    duplicate_count += 1
+                    errors.append(f"DUPLICATE_REFERENCE: شناسه pmid:{pmid} هم در {seen_pmids[pmid]} و هم در {k} تکرار شده است.")
+                else:
+                    seen_pmids[pmid] = k
 
         # Build old_to_new mapping
         old_to_new = {}
@@ -357,25 +363,33 @@ class CitationTracker:
         if orphan_keys:
             errors.append(f"ORPHAN_IN_TEXT_CITATIONS: {len(orphan_keys)} ارجاع در متن فاقد منبع ثبت‌شده در کتاب‌شناسی هستند: {list(orphan_keys)}")
 
-        # Rewrite in-text citation markers
+        # Rewrite in-text citation markers (only numeric lists/ranges or registered keys)
         def replace_citations(match):
             inner = match.group(1).strip()
+            if not re.match(r'^[0-9,\s\-–—]+$', inner):
+                tokens_probe = [t.strip() for t in inner.split(',') if t.strip()]
+                if not any(t in old_to_new or t in bibliography for t in tokens_probe):
+                    return match.group(0)
             tokens = [t.strip() for t in inner.split(',') if t.strip()]
             new_nums = []
             for t in tokens:
-                if t in old_to_new:
+                m_range = re.match(r'^(\d+)\s*[\-–—]\s*(\d+)$', t)
+                if m_range:
+                    a, b = int(m_range.group(1)), int(m_range.group(2))
+                    for num_k in range(a, b + 1):
+                        sk = str(num_k)
+                        new_nums.append(old_to_new[sk] if sk in old_to_new else num_k)
+                elif t in old_to_new:
                     new_nums.append(old_to_new[t])
                 elif t.isdigit():
-                    # If already numeric, check if mapped or preserve
                     new_nums.append(int(t))
                 else:
                     new_nums.append(t)
 
             # Sort and format nicely
-            int_nums = [n for n in new_nums if isinstance(n, int)]
+            int_nums = sorted({n for n in new_nums if isinstance(n, int)})
             str_nums = [str(n) for n in new_nums if not isinstance(n, int)]
-            sorted_ints = sorted(int_nums)
-            all_formatted = [str(n) for n in sorted_ints] + str_nums
+            all_formatted = [str(n) for n in int_nums] + str_nums
             return "[" + ", ".join(all_formatted) + "]"
 
         rewritten = re.sub(r'\[([A-Za-z0-9_,\s-]+)\]', replace_citations, raw_text)
@@ -472,17 +486,8 @@ class EvidenceRoleClaimBindingGate:
                 except (ValueError, TypeError):
                     continue
         else:
-            raw_text = str(document_text_or_sections)
-            pattern = re.compile(r'##\s*([۰-۹\d]+)\.\s*([^\n]+)')
-            matches = list(pattern.finditer(raw_text))
-            for i, m in enumerate(matches):
-                num_str = m.group(1)
-                trans = str.maketrans('۰۱۲۳۴۵۶۷۸۹', '0123456789')
-                sec_num = int(num_str.translate(trans))
-                start_idx = m.end()
-                end_idx = matches[i + 1].start() if i + 1 < len(matches) else len(raw_text)
-                sec_content = raw_text[start_idx:end_idx]
-                sections_dict[sec_num] = sec_content
+            from core_policies import parse_proposal_sections
+            sections_dict = parse_proposal_sections(str(document_text_or_sections))
 
         all_violations: List[RoleSectionViolation] = []
         for sec_num, sec_content in sections_dict.items():

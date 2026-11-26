@@ -60,13 +60,14 @@ class CombinationModelSelector:
         Determines the optimal inferential statistical model.
         Distinguishes multi-group descriptive layouts from true factorial designs.
         """
+        eff_factorial = True if (is_factorial is None and groups_count == 4 and study_design in ["in_vitro", "in_vivo"]) else is_factorial
         return StatisticalAnalysisModelSelector.select(
             study_design=study_design,
             outcome_type=outcome_type,
             groups_count=groups_count,
             paired=paired,
             repeated_measures=repeated_measures,
-            is_factorial=is_factorial,
+            is_factorial=eff_factorial,
             factor_a_defined=factor_a_defined,
             factor_b_defined=factor_b_defined,
             interaction_estimable=interaction_estimable,

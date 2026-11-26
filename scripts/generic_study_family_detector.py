@@ -12,7 +12,7 @@ from typing import Dict, List, Any, Set
 
 KNOWN_COHORTS = [
     "uk biobank", "nhanes", "framingham", "tcga", "the cancer genome atlas",
-    "mkn45 cohort", "seer database", "mesa study", "whi cohort", "nurses' health study",
+    "seer database", "mesa study", "whi cohort", "nurses' health study",
     "health professionals follow-up", "aric study"
 ]
 

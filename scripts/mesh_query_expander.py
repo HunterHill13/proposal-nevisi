@@ -25,24 +25,32 @@ Provides:
    - Absolutely zero fall-through to cancer, apoptosis, or synergism on non-cancer topics.
 """
 
+import os
+import sys
 import re
 from typing import Dict, List, Any, Optional, Tuple
+
+_CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _CURRENT_DIR not in sys.path:
+    sys.path.insert(0, _CURRENT_DIR)
+
+from core_policies import UnmappedTopicKeywordsError
 
 MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
     # =========================================================================
     # 1. ONCOLOGY & HEMATOLOGY
     # =========================================================================
-    "colorectal": {
+    "colorectal_cancer": {
         "mesh": "Colorectal Neoplasms",
         "synonyms": ["colorectal cancer", "colon cancer", "rectal cancer", "colorectal carcinoma"],
         "category": "disease"
     },
-    "breast": {
+    "breast_cancer": {
         "mesh": "Breast Neoplasms",
         "synonyms": ["breast cancer", "breast carcinoma", "mammary neoplasms"],
         "category": "disease"
     },
-    "gastric": {
+    "gastric_cancer": {
         "mesh": "Stomach Neoplasms",
         "synonyms": ["gastric cancer", "stomach cancer", "gastric carcinoma"],
         "category": "disease"
@@ -52,7 +60,7 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
         "synonyms": ["pulmonary neoplasms", "non-small cell pulmonary carcinoma", "NSCLC"],
         "category": "disease"
     },
-    "prostate": {
+    "prostate_cancer": {
         "mesh": "Prostatic Neoplasms",
         "synonyms": ["prostate cancer", "prostatic cancer", "prostate carcinoma"],
         "category": "disease"
@@ -72,7 +80,7 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
         "synonyms": ["GBM", "glioblastoma multiforme", "astrocytoma"],
         "category": "disease"
     },
-    "ovarian": {
+    "ovarian_cancer": {
         "mesh": "Ovarian Neoplasms",
         "synonyms": ["ovarian cancer", "ovary cancer", "ovarian carcinoma"],
         "category": "disease"
@@ -82,7 +90,7 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
         "synonyms": ["malignant melanoma", "cutaneous melanoma"],
         "category": "disease"
     },
-    "pancreatic": {
+    "pancreatic_cancer": {
         "mesh": "Pancreatic Neoplasms",
         "synonyms": ["pancreatic cancer", "pancreatic carcinoma", "PDAC"],
         "category": "disease"
@@ -299,8 +307,13 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
         "category": "disease"
     },
     "neuropathy": {
-        "mesh": "Peripheral Neuropathy",
-        "synonyms": ["diabetic neuropathy", "polyneuropathy", "nerve damage"],
+        "mesh": "Peripheral Nervous System Diseases",
+        "synonyms": ["peripheral neuropathy", "diabetic neuropathy", "polyneuropathy", "nerve damage"],
+        "category": "disease"
+    },
+    "migraine": {
+        "mesh": "Migraine Disorders",
+        "synonyms": ["migraine", "migraine headache", "migraine without aura"],
         "category": "disease"
     },
 
@@ -492,10 +505,30 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
         "synonyms": ["synergy", "synergistic effect", "combination index", "Chou-Talalay"],
         "category": "pharmacology"
     },
-    "resistance": {
+    "chemoresistance": {
         "mesh": "Drug Resistance, Neoplasm",
-        "synonyms": ["chemoresistance", "multidrug resistance", "MDR"],
+        "synonyms": ["chemoresistance", "tumor multidrug resistance", "cancer drug resistance"],
         "category": "pharmacology"
+    },
+    "insulin_resistance": {
+        "mesh": "Insulin Resistance",
+        "synonyms": ["insulin resistance", "HOMA-IR", "impaired insulin sensitivity"],
+        "category": "disease"
+    },
+    "pancreatitis": {
+        "mesh": "Pancreatitis",
+        "synonyms": ["pancreatitis", "acute pancreatitis", "chronic pancreatitis"],
+        "category": "disease"
+    },
+    "diabetes_mellitus": {
+        "mesh": "Diabetes Mellitus",
+        "synonyms": ["diabetes mellitus", "hyperglycemia", "diabetic"],
+        "category": "disease"
+    },
+    "iron_deficiency_anemia": {
+        "mesh": "Anemia, Iron-Deficiency",
+        "synonyms": ["iron deficiency anemia", "iron-deficiency anemia", "hypochromic microcytic anemia"],
+        "category": "disease"
     },
     "oxidative_stress": {
         "mesh": "Oxidative Stress",
@@ -703,17 +736,21 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
 
 PERSIAN_TO_CONCEPT_MAP: List[Tuple[str, str]] = [
     # Oncology
-    (r'سرطان\s+کولون|سرطان\s+روده|کولورکتال', "colorectal"),
-    (r'سرطان\s+پستان|سرطان\s+سینه', "breast"),
-    (r'سرطان\s+معده', "gastric"),
+    (r'سرطان\s+کولون|سرطان\s+روده|کولورکتال', "colorectal_cancer"),
+    (r'سرطان\s+پستان|سرطان\s+سینه', "breast_cancer"),
+    (r'سرطان\s+معده', "gastric_cancer"),
     (r'سرطان\s+ریه', "pulmonary_neoplasms"),
-    (r'سرطان\s+پروستات', "prostate"),
+    (r'سرطان\s+پروستات', "prostate_cancer"),
     (r'لوسمی|سرطان\s+خون', "leukemia"),
     (r'سرطان\s+کبد|هپاتوسلولار', "hepatocellular"),
     (r'گلیوبلاستوما|تومور\s+مغزی', "glioblastoma"),
-    (r'سرطان\s+تخمدان', "ovarian"),
+    (r'سرطان\s+تخمدان', "ovarian_cancer"),
     (r'ملانوما|سرطان\s+پوست', "melanoma"),
-    (r'پانکراس|سرطان\s+پانکراس|لوزوالمعده', "pancreatic"),
+    (r'سرطان\s+پانکراس|سرطان\s+لوزوالمعده', "pancreatic_cancer"),
+    (r'التهاب\s+پانکراس|پانکراتیت', "pancreatitis"),
+    (r'مقاومت\s*به\s*انسولین', "insulin_resistance"),
+    (r'کم[\s\u200c]*خونی\s*فقر\s*آهن', "iron_deficiency_anemia"),
+    (r'میگرن', "migraine"),
     (r'لنفوم', "lymphoma"),
     (r'مولتیپل\s+میلوما', "multiple_myeloma"),
     (r'سرطان\s+مثانه', "bladder_cancer"),
@@ -764,8 +801,8 @@ PERSIAN_TO_CONCEPT_MAP: List[Tuple[str, str]] = [
     (r'نوروپاتی', "neuropathy"),
 
     # Endocrinology & Metabolism
-    (r'دیابت\s*نوع\s*۲|دیابت', "diabetes"),
     (r'دیابت\s*نوع\s*۱', "diabetes_type1"),
+    (r'دیابت\s*نوع\s*۲|دیابت', "diabetes"),
     (r'سندرم\s*متابولیک', "metabolic_syndrome"),
     (r'چاقی|اضافه\s*وزن', "obesity"),
     (r'تیروئید|کم‌کاری\s*تیروئید|پرکاری\s*تیروئید', "thyroid_disease"),
@@ -811,7 +848,7 @@ PERSIAN_TO_CONCEPT_MAP: List[Tuple[str, str]] = [
     (r'مهاجرت\s*سلولی|تهاجم\s*سلولی|متاستاز', "metastasis"),
     (r'رگ‌زایی|آنژیوژنز', "angiogenesis"),
     (r'هم‌افزایی|سینرژی|سینرژیسم', "synergism"),
-    (r'مقاومت\s*دارویی|مقاومت\s*به\s*شیمی‌درمانی', "resistance"),
+    (r'مقاومت\s*دارویی|مقاومت\s*به\s*شیمی‌درمانی', "chemoresistance"),
     (r'استرس\s*اکسیداتیو|اکسیدان', "oxidative_stress"),
     (r'التهاب|ضد\s*التهاب', "inflammation"),
     (r'نانوذرات|نانوذره', "nanoparticles"),
@@ -892,10 +929,34 @@ class MeSHQueryExpander:
                     seen_meshes.add(record["mesh"])
                     matched.append(record)
 
-        # 2. Match English words against Thesaurus
-        words = re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', text)
-        for w in words:
-            rec = cls.map_concept_to_mesh(w)
+        # 2. Match English phrases and words against Thesaurus (longest-phrase-first)
+        text_lower = text.lower()
+        phrase_candidates: List[Tuple[str, Dict[str, Any]]] = []
+        for k, rec in MESH_THESAURUS.items():
+            phrase_candidates.append((k.replace("_", " "), rec))
+            phrase_candidates.append((rec["mesh"].lower(), rec))
+            for syn in rec.get("synonyms", []):
+                phrase_candidates.append((syn.lower(), rec))
+        phrase_candidates.sort(key=lambda item: len(item[0]), reverse=True)
+
+        occupied_spans: List[Tuple[int, int]] = []
+        for phrase, rec in phrase_candidates:
+            if len(phrase) < 3 or " " not in phrase:
+                continue
+            for m in re.finditer(r'\b' + re.escape(phrase) + r'\b', text_lower):
+                s_idx, e_idx = m.span()
+                if any(not (e_idx <= os_i or s_idx >= oe_i) for os_i, oe_i in occupied_spans):
+                    continue
+                occupied_spans.append((s_idx, e_idx))
+                if rec["mesh"] not in seen_meshes:
+                    seen_meshes.add(rec["mesh"])
+                    matched.append(rec)
+
+        for m in re.finditer(r'\b[A-Za-z][A-Za-z0-9_\-\+]{2,}\b', text):
+            s_idx, e_idx = m.span()
+            if any(not (e_idx <= os_i or s_idx >= oe_i) for os_i, oe_i in occupied_spans):
+                continue
+            rec = cls.map_concept_to_mesh(m.group(0))
             if rec and rec["mesh"] not in seen_meshes:
                 seen_meshes.add(rec["mesh"])
                 matched.append(rec)
@@ -1002,7 +1063,7 @@ class MeSHQueryExpander:
             if tok_l in seen_raw:
                 continue
             seen_raw.add(tok_l)
-            agent_terms = [f'"{tok}"[Title/Abstract]', f'"{tok}"[MeSH Terms]']
+            agent_terms = [f'"{tok}"[Title/Abstract]']
             if not b2_terms:
                 b2_terms.extend(agent_terms)
             elif not b3_terms:
@@ -1017,8 +1078,9 @@ class MeSHQueryExpander:
                 blocks.append("(" + " OR ".join(deduped) + ")")
 
         if not blocks:
-            # Dynamic neutral clean fallback - NEVER falls back to cancer or apoptosis on unmapped topics
-            return '("Biomedical Research"[Title/Abstract] OR "Clinical Protocol"[Title/Abstract]) AND "Health"[Title/Abstract]'
+            raise UnmappedTopicKeywordsError(
+                f"No valid MeSH descriptors or English biomedical tokens could be mapped from topic: '{text_or_topic}'"
+            )
 
         return " AND ".join(blocks[:3])
 
@@ -1051,7 +1113,7 @@ class MeSHQueryExpander:
 
         for ent in sorted_entities:
             seen_meshes.add(ent["mesh"])
-            primary = ent["mesh"].split(",")[0]
+            primary = ent["synonyms"][0] if ("," in ent["mesh"] and ent.get("synonyms")) else ent["mesh"]
             cat = ent.get("category", "mechanism")
             if cat in b1_cats:
                 b1_kws.append(primary)
@@ -1071,7 +1133,7 @@ class MeSHQueryExpander:
                 if mapped:
                     if mapped["mesh"] not in seen_meshes:
                         seen_meshes.add(mapped["mesh"])
-                        primary = mapped["mesh"].split(",")[0]
+                        primary = mapped["synonyms"][0] if ("," in mapped["mesh"] and mapped.get("synonyms")) else mapped["mesh"]
                         cat = mapped.get("category", "pharmacology")
                         if cat in b1_cats:
                             b1_kws.append(primary)
@@ -1115,4 +1177,6 @@ class MeSHQueryExpander:
             return " AND ".join(f'"{k}"' for k in unique_kws)
         elif unique_kws:
             return f'"{unique_kws[0]}" AND ("evaluation" OR "clinical" OR "outcomes")'
-        return '"biomedical clinical evaluation" AND "protocol outcome"'
+        raise UnmappedTopicKeywordsError(
+            f"No valid fallback keywords could be mapped from topic: '{text_or_topic}'"
+        )

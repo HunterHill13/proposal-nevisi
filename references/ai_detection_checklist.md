@@ -1,46 +1,15 @@
-# چک‌لیست استانداردهای سبک آکادمیک، تنوع نحوی و پالایش نگارش پزشکی (Academic Style & Persian Medical Typography)
+# Academic Style, Sentence Cadence & Persian Medical Typography Checklist (`v14.3.0`)
 
-این راهنما بر پایه اصول بین‌المللی نگارش آکادمیک (ICMJE، WAME و کمیته‌های اخلاق در پژوهش) جهت پالایش نثرهای ماشینی و یکنواخت، ایجاد ریتم و تنوع نحوی طبیعی در جملات فارسی، حذف تکیه‌کلام‌های کلیشه‌ای و صیانت از اصالت علمی تدوین گردیده است.
+This reference defines the non-negotiable academic humanization and Persian medical typography standards enforced by `scripts/scientific_academic_humanizer.py` and `scripts/persian_medical_typography_linter.py`.
 
----
+## 1. Six-Layer Academic Humanization Standard
+1. **Lexical Hygiene:** Eliminate AI filler phrases (*"شایان ذکر است"*, *"بر کسی پوشیده نیست"*, *"نقش بسزایی دارد"*, *"بدون شک"*, *"چشم‌انداز نوین"*) using domain-neutral scholarly transitions (`PersianAIClicheEngine`).
+2. **Sentence Cadence (Burstiness $\sigma \ge 8.0$):** Vary sentence length naturally across narrative sections (`2, 3, 4, 13, 26, 27`). Rhythm calibration splits long compound sentences only when variance strictly increases and `DataInvariantGate` passes.
+3. **Archetype-Appropriate Operational Grounding:** Match prose to the resolved study archetype without injecting cellular/oncology terminology into non-oncology studies.
+4. **Zero Premature Certainty:** Replace absolute proof claims with calibrated epistemic verbs (*"نشان می‌دهد"*, *"بیانگر آن است"*, *"هم‌راستا با"*).
+5. **Naturalized Lists & Prose:** Avoid mechanical bullet padding in narrative sections; preserve headings, blockquotes, tables, and display math verbatim.
+6. **Clean Author Manuscript Delivery (`HARD-06`):** Never include AI meta-disclosures or self-referential model boilerplate in the generated proposal.
 
-### ۱. حذف نشانه‌های لغوی و تکیه‌کلام‌های هوش مصنوعی (Lexical AI Tells)
-- **ممنوعیت عبارات پیوندزننده رباتیک در فارسی:**
-  - ❌ «با این حال»، «از طرف دیگر»، «در کنار ترکیبات طبیعی»، «حال پرسش اساسی این است»، «از این رو»، «بر این اساس»، «به منظور»، «در نهایت»، «در این راستا»، «حائز اهمیت است»، «نقش بسزایی دارد».
-  - ✅ **راهکار جایگزین:** پیونددهی طبیعی از طریق ترتیب منطقی گزاره‌ها و فکت‌های تجربی، بدون نیاز به پیش‌درآمدهای نمایشی.
-- **ممنوعیت خط تیره کشیده (Em-dash & En-dash):**
-  - ❌ استفاده از `—` یا `–` در متن‌های فارسی که نشانگر شاخص ترجمه ماشینی یا خروجی LLM است.
-  - ✅ **راهکار:** استفاده از کاما (ویرگول فارسی «،»)، نقطه یا پرانتز بسته به ساختار جمله.
-- **ممنوعیت نشت نمادهای دلار و کد ($):**
-  - ❌ قرار دادن نمادهای `$formula$` در متن ورد یا تبدیل متن علمی به کدهای خام ریاضی.
-  - ✅ **راهکار:** استفاده از جدول تک‌سلولی یا کادرهای تمیز با نگارش شفاف متنی و فرمولی.
-
-### ۲. شکستن تقارن و الگوهای تکراری (Breaking Uniformity & Symmetry)
-- **پرهیز از ساختارهای لیست‌وار یکنواخت:**
-  - ❌ تکرار فعل یا مصدر یکسان در ابتدای تمامی بندها (مثال: «تعیین فلان... تعیین بهمان... تعیین درصد... تعیین مقدار...»).
-  - ✅ **راهکار:** دسته‌بندی موضوعی و فازبندی عملیاتی در پاراگراف‌های متصل به هم با تنوع ساختاری.
-- **ایجاد پراکندگی طول جملات (High Burstiness & Variance):**
-  - ترکیبی از جملات کوتاه (۴ تا ۸ کلمه)، جملات میانی (۱۰ تا ۱۵ کلمه) و جملات مشروح آزمایشگاهی (۲۰ تا ۳۰ کلمه).
-  - هوش مصنوعی معمولاً جملاتی با طول یکنواخت (۱۸ تا ۲۴ کلمه) تولید می‌کند؛ ناهمگونی طبیعی طول جملات نشانه نویسنده انسانی است.
-
-### ۳. حذف فرضیات پیش‌داورانه و قطعیت‌های کاذب (No Premature Certainty)
-- **اجتناب از اثبات پیش از آزمون:**
-  - ❌ جملاتی مانند «مزیت این راهبرد کاهش حتمی سمیت و اثبات هم‌افزایی است».
-  - ✅ **راهکار:** جملات مشروط و فرضیه‌ای: «این مطالعه امکان‌پذیری و احتمال هم‌افزایی را مورد سنجش قرار می‌دهد»، «ارزیابی اثرات مداخله بر نرخ تکثیر رده سلولی».
-
-### ۴. ارائه منطق عینی و آزمایشگاهی برای دوزها و پارامترها (Lab Grounding)
-- **توجیه دوزها و زمان‌ها:**
-  - ❌ ذکر صرف یک سری عدد ترتیبی بدون توضیح (۱۲.۵، ۲۵، ۵۰، ۱۰۰، ۲۰۰).
-  - ✅ **راهکار:** توضیح اینکه چرا این بازه انتخاب شده است (محدوده حلالیت بدون تشکیل رسوب، غلظت غیرسمی حلال DMSO زیر ۰.۱٪، مقاطع زمانی ۲۴ تا ۷۲ ساعت متناسب با چرخه همانندسازی یا تقسیم سلولی).
-
-### ۵. منطق آماری دقیق و مستند (Statistical Reality)
-- **پرهیز از ادعاهای آماری مبهم:**
-  - ❌ گفتن اینکه «بر اساس فرمول‌های مقایسه میانگین با توان ۸۰٪، ۳ تکرار کفایت کامل دارد» بدون ارائه جزئیات معادله.
-  - ✅ **راهکار:** استفاده از مبانی آماری واقعی مانند **معادله منابع مید (Mead's Resource Equation: $E = N - B - T$)** که در آن $E$ در بازه ۱۰ تا ۲۰ قرار گیرد، یا تصریح پارامترهای فرمول کوکران/پوکوک با ذکر اندازه اثر و واریانس مستند.
-
-### ۶. دقت مفهومی و عدم ادغام نابجای اصطلاحات داروشناسی
-- **تفکیک علمی تعاریف:**
-  - ❌ ادغام غلظت مهار دارو با تیتر ویروسی به صورت مبهم.
-  - ✅ **راهکار:** تخصیص $IC_{50}$ منحصراً به ترکیبات شیمیایی و داروها، و تخصیص $MOI_{50}$ یا $TCID_{50}$ به عوامل ویروسی و بیولوژیک.
-- **پایبندی ۱۰۰٪ به محدوده طرح (Scope Enforcement):**
-  - اگر هدف طرح سنجش «مهار رشد سلولی (Growth Inhibition)» و بقا با MTT است، به هیچ وجه نباید متن به سمت مسیرهای آپوپتوز، فعال‌سازی کاسپاز، رنگ‌آمیزی فلوسایتومتری آنکسین یا تغییرات مورفولوژی انحراف پیدا کند مگر آنکه در اهداف تصویب‌شده وجود داشته باشد.
+## 2. Data Invariant & Persian Typography Rules
+- **Multiset Invariant Lock (`DataInvariantGate`):** Every number, percentage, statistical token (`p < 0.05`, `IC50`, `CI`), citation `[n]`, PMID, DOI, and biomedical unit must match the source text as an exact multiset (`collections.Counter`).
+- **Stateless Typography Linting:** `PersianMedicalTypographyLinter.lint()` normalizes ZWNJ (`می‌شود`, `ها`, `ای`), localizes prose digits while masking English parentheticals `(IC50 = 12.5 uM)`, standards (`CONSORT 2010`), math spans (`$...$`, `$$...$$`), URLs, DOIs, and citations `[1]`.

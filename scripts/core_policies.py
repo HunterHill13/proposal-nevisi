@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 core_policies.py - Single Source of Truth Policy & Configuration Registry
-Proposal-Nevisi Engine v14.2.0 (Universal Biomedical Architecture)
+Proposal-Nevisi Engine v14.3.0 (Universal Biomedical Architecture)
 
 Centralizes all non-negotiable institutional structures, temporal constraints,
 evidence scales, search boundaries, canonical archetype classifier,
@@ -39,7 +39,7 @@ def get_project_metadata() -> Dict[str, Any]:
                     return data
             except Exception:
                 pass
-    v_val = "14.2.0"
+    v_val = "14.3.0"
     for vp in [os.path.join(current_dir, "..", "VERSION"), os.path.abspath("VERSION")]:
         if os.path.exists(vp):
             try:
@@ -50,12 +50,14 @@ def get_project_metadata() -> Dict[str, Any]:
     return {"project_name": "proposal-nevisi", "version_display": f"v{v_val}", "engine_version": v_val, "metrics": {}}
 
 PROJECT_METADATA = get_project_metadata()
-ENGINE_VERSION = PROJECT_METADATA.get("engine_version", "14.2.0")
+ENGINE_VERSION = PROJECT_METADATA.get("engine_version", "14.3.0")
 VERSION_DISPLAY = PROJECT_METADATA.get("version_display", f"v{ENGINE_VERSION}")
 
 # Canonical NIH / Heuristic Readiness Thresholds (1.0 = Best .. 9.0 = Worst)
 NIH_APPROVAL_SCORE_CEILING: float = 2.0
 NIH_EXCEPTIONAL_SCORE_CEILING: float = 1.5
+NIH_REVISION_SCORE_CEILING: float = 4.0
+PROSE_BURSTINESS_MIN_SD: float = 8.0
 
 # Generalized Evidence Roles (v8.4 Section 9 - Distinct from Polarity)
 EVIDENCE_ROLES = [
@@ -340,8 +342,8 @@ MANDATORY_SUBSECTIONS_13: List[Tuple[str, str, List[str]]] = [
     ("13-14", "روش انجام طرح، شیوه اجرایی مراحل طرح و چگونگی جمع‌آوری اطلاعات", [r"شیوه\s*اجرایی", r"مراحل\s*طرح", r"روش\s*انجام\s*طرح", r"چگونگی\s*جمع[\s\-]*آوری"])
 ]
 
-# Minimum content expectations per section to enforce adequate depth
-SECTION_CONTENT_EXPECTATIONS: Dict[int, Dict[str, Any]] = {
+# Minimum content expectations per section (Legacy 14-section layout preserved for backwards compatibility)
+LEGACY_14_SECTION_CONTENT_EXPECTATIONS: Dict[int, Dict[str, Any]] = {
     1: {"min_words": 10, "required_fields": ["fa_title", "en_title"]},
     2: {"min_words": 500, "min_paragraphs": 4, "required_elements": ["burden_of_disease", "current_state", "biological_rationale", "contradictions_and_limits", "research_gap", "study_rationale"]},
     3: {"min_words": 400, "target_words": 600, "independent_paragraphs_per_reference": True, "cross_study_synthesis_required": True, "guideline_weight_multiplier": 1.5},
@@ -356,6 +358,38 @@ SECTION_CONTENT_EXPECTATIONS: Dict[int, Dict[str, Any]] = {
     12: {"min_phases": 4, "gantt_chart_required": True},
     13: {"min_subsections": 14, "min_words": 500},
     14: {"min_references": 15, "max_references": 25, "zero_padding_rule": True}
+}
+
+# Canonical 28-section Pajooheshyar content expectations (Sections 1..28)
+SECTION_CONTENT_EXPECTATIONS: Dict[int, Dict[str, Any]] = {
+    1: {"min_words": 10, "required_fields": ["fa_title", "en_title"]},
+    2: {"min_words": 500, "min_paragraphs": 4, "required_elements": ["burden_of_disease", "current_state", "biological_rationale", "contradictions_and_limits", "research_gap", "study_rationale"]},
+    3: {"min_words": 400, "target_words": 600, "independent_paragraphs_per_reference": True, "cross_study_synthesis_required": True, "guideline_weight_multiplier": 1.5},
+    4: {"min_words": 150, "structured_bullets": True},
+    5: {"min_words": 100, "min_terms": 3},
+    6: {"min_words": 50, "min_aims": 2},
+    7: {"min_words": 20, "single_overarching_statement": True},
+    8: {"min_words": 50, "applied_perspectives": True},
+    9: {"min_words": 50, "two_sided_hypotheses": True},
+    10: {"min_words": 80, "tangible_deliverables": True},
+    11: {"min_variables": 3, "required_columns": ["name", "role", "type", "operational_def", "measurement", "unit"]},
+    12: {"min_phases": 4, "gantt_chart_required": True},
+    13: {"min_words": 120, "methodology_overview": True},
+    14: {"min_words": 40, "study_type_required": True},
+    15: {"min_words": 40, "population_or_model_required": True},
+    16: {"min_words": 30, "sampling_method_required": True},
+    17: {"min_words": 30, "setting_required": True},
+    18: {"min_words": 40, "inclusion_criteria_required": True},
+    19: {"min_words": 30, "exclusion_criteria_required": True},
+    20: {"min_words": 50, "protocol_required": True},
+    21: {"min_words": 30, "instruments_required": True},
+    22: {"min_words": 60, "formula_required": True},
+    23: {"min_words": 50, "statistical_plan_required": True},
+    24: {"min_words": 30, "bias_mitigation_required": True},
+    25: {"min_words": 50, "ethics_and_safety_required": True},
+    26: {"min_words": 40, "limitations_required": True},
+    27: {"min_words": 120, "stepwise_execution_required": True},
+    28: {"min_references": 15, "max_references": 25, "zero_padding_rule": True}
 }
 
 MAX_FINAL_REFERENCES: int = 25
@@ -1206,9 +1240,69 @@ STUDY_ARCHETYPE_REGISTRY: Dict[str, Dict[str, Any]] = {
 _PERSIAN_ARABIC_DIGIT_TRANS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 
+class ArchetypeUnresolvedError(ValueError):
+    """Raised in strict mode when study archetype cannot be resolved from spec or text."""
+    pass
+
+
+class UnmappedTopicKeywordsError(ValueError):
+    """Raised when no MeSH descriptor or canonical query term can be mapped from topic/keywords."""
+    pass
+
+
 def normalize_digits_to_ascii(text: str) -> str:
     """Converts Persian and Arabic-Indic numerals to ASCII digits."""
     return (text or "").translate(_PERSIAN_ARABIC_DIGIT_TRANS)
+
+
+_TOP_SECTION_HEADER_RE = re.compile(
+    r"^#{1,2}(?!#)\s*(?:بخش\s*|Section\s*)?([0-9\u06F0-\u06F9\u0660-\u0669]+)[\.\:\-\s]+(.+)$",
+    re.IGNORECASE,
+)
+
+
+def split_proposal_sections_with_spans(md_text: str) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """
+    Splits a Markdown proposal into (preamble_lines, section_records) while preserving
+    exact header lines and ignoring ###+ nested subheadings.
+    """
+    text = "" if md_text is None else str(md_text)
+    preamble_lines: List[str] = []
+    records: List[Dict[str, Any]] = []
+    current_sec: Optional[int] = None
+    current_header: str = ""
+    buffer: List[str] = []
+
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        m = _TOP_SECTION_HEADER_RE.match(stripped)
+        if m:
+            sec_num_str = normalize_digits_to_ascii(m.group(1))
+            if sec_num_str.isdigit():
+                sec_num = int(sec_num_str)
+                if 1 <= sec_num <= 28:
+                    if current_sec is not None:
+                        records.append({
+                            "section_num": current_sec,
+                            "header_line": current_header,
+                            "body": "\n".join(buffer).strip(),
+                        })
+                    current_sec = sec_num
+                    current_header = raw_line
+                    buffer = []
+                    continue
+        if current_sec is None:
+            preamble_lines.append(raw_line)
+        else:
+            buffer.append(raw_line)
+
+    if current_sec is not None:
+        records.append({
+            "section_num": current_sec,
+            "header_line": current_header,
+            "body": "\n".join(buffer).strip(),
+        })
+    return preamble_lines, records
 
 
 def parse_proposal_sections(proposal_input: Any) -> Dict[int, str]:
@@ -1228,35 +1322,49 @@ def parse_proposal_sections(proposal_input: Any) -> Dict[int, str]:
                 continue
         return normalized
 
-    md_text = "" if proposal_input is None else str(proposal_input)
+    _, records = split_proposal_sections_with_spans("" if proposal_input is None else str(proposal_input))
     sections: Dict[int, str] = {}
-    current_sec: Optional[int] = None
-    buffer: List[str] = []
-
-    top_header_re = re.compile(
-        r"^#{1,2}(?!#)\s*(?:بخش\s*|Section\s*)?([0-9\u06F0-\u06F9\u0660-\u0669]+)[\.\:\-\s]+(.+)$",
-        re.IGNORECASE,
-    )
-
-    for raw_line in md_text.splitlines():
-        stripped = raw_line.strip()
-        m = top_header_re.match(stripped)
-        if m:
-            sec_num_str = normalize_digits_to_ascii(m.group(1))
-            if sec_num_str.isdigit():
-                sec_num = int(sec_num_str)
-                if 1 <= sec_num <= 28:
-                    if current_sec is not None:
-                        sections[current_sec] = "\n".join(buffer).strip()
-                    current_sec = sec_num
-                    buffer = []
-                    continue
-        if current_sec is not None:
-            buffer.append(raw_line)
-
-    if current_sec is not None:
-        sections[current_sec] = "\n".join(buffer).strip()
+    for rec in records:
+        sections[rec["section_num"]] = rec["body"]
     return sections
+
+
+def normalize_proposal_spec(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Bidirectionally normalizes PROPOSAL_SPEC.json and project config dictionaries
+    so title/framework/archetype/sections keys are consistently populated.
+    """
+    if not isinstance(spec, dict):
+        return {}
+    out = dict(spec)
+    fa_title = out.get("title_fa") or out.get("fa_title") or out.get("research_title_fa") or out.get("topic") or ""
+    en_title = out.get("title_en") or out.get("en_title") or out.get("research_title_en") or ""
+    if fa_title:
+        out.setdefault("title_fa", fa_title)
+        out.setdefault("fa_title", fa_title)
+        out.setdefault("research_title_fa", fa_title)
+    if en_title:
+        out.setdefault("title_en", en_title)
+        out.setdefault("en_title", en_title)
+        out.setdefault("research_title_en", en_title)
+    if not out.get("topic") and (fa_title or en_title):
+        out["topic"] = en_title or fa_title
+
+    raw_fw = (
+        out.get("study_family")
+        or out.get("study_framework")
+        or out.get("archetype")
+        or out.get("design_type")
+        or out.get("study_design")
+        or ""
+    )
+    mapped_fw = _normalize_explicit_archetype_token(str(raw_fw)) if raw_fw else None
+    if mapped_fw:
+        out["study_family"] = mapped_fw
+        out.setdefault("archetype", mapped_fw)
+        out.setdefault("study_framework", mapped_fw)
+    out.setdefault("template_sections_count", 28)
+    return out
 
 
 def _normalize_explicit_archetype_token(raw_val: str) -> Optional[str]:
@@ -1317,7 +1425,7 @@ def classify_study_archetype(
     if not parsed_secs and isinstance(text_or_context, str) and "##" in text_or_context:
         parsed_secs = parse_proposal_sections(text_or_context)
 
-    for sec_idx in (14, 1, 10, 13, 15, 11, 22, 23, 27):
+    for sec_idx in (14, 22, 1, 13, 15, 11, 23, 27):
         if parsed_secs.get(sec_idx):
             probe_chunks.append(parsed_secs[sec_idx])
 
@@ -1334,14 +1442,23 @@ def classify_study_archetype(
 
     if (
         re.search(r"\b(?:scoping\s+review|systematic\s+review|prisma-?scr|\bjbi\b|evidence\s+synthesis|umbrella\s+review|rapid\s+review)\b", combined)
-        or any(k in combined for k in ("مرور دامنه‌ای", "مرور دامنه ای", "مرور نظام‌مند", "مرور نظام مند", "مرور ساختاریافته", "سنتز شواهد", "مطالعه ثانویه", "پرتو پاتولوژی"))
+        or any(k in combined for k in ("مرور دامنه‌ای", "مرور دامنه ای", "مرور نظام‌مند", "مرور نظام مند", "مرور ساختاریافته", "سنتز شواهد", "مطالعه ثانویه"))
     ):
         return "scoping_review"
 
-    if (
-        re.search(r"\b(?:usability|ux|ui|nielsen(?:-landauer)?|system\s+usability\s+scale|\bsus\b|mobile\s+health|mhealth|digital\s+health|telemedicine|ehealth)\b", combined)
-        or any(k in combined for k in ("کاربردپذیری", "سلامت دیجیتال", "رابط کاربری", "ارزیابی کاربردپذیری", "نرم‌افزار کاربردی سلامت", "ارزیابی اکتشافی نیلسن"))
-    ):
+    is_rct = bool(
+        re.search(r"\b(?:randomized\s+controlled\s+trial|\brct\b|clinical\s+trial|\bconsort\b|double-?blind|placebo)\b", combined)
+        or any(k in combined for k in ("کارآزمایی بالینی", "کارازمایی بالینی", "کارآزمایی تصادفی", "کارآزمایی کنترل‌شده", "کارآزمایی کنترل شده", "مداخله بالینی تصادفی"))
+    )
+    is_explicit_usability = bool(
+        re.search(r"\b(?:usability|ux|ui|nielsen(?:-landauer)?|system\s+usability\s+scale|\bsus\b)\b", combined)
+        or any(k in combined for k in ("کاربردپذیری", "رابط کاربری", "ارزیابی کاربردپذیری", "نرم‌افزار کاربردی سلامت", "ارزیابی اکتشافی نیلسن"))
+    )
+    is_digital_channel = bool(
+        re.search(r"\b(?:mobile\s+health|mhealth|digital\s+health|telemedicine|ehealth)\b", combined)
+        or "سلامت دیجیتال" in combined
+    )
+    if is_explicit_usability or (is_digital_channel and not is_rct):
         return "usability"
 
     if (
@@ -1351,7 +1468,7 @@ def classify_study_archetype(
         return "health_systems"
 
     if (
-        re.search(r"\b(?:diagnostic\s+accuracy|sensitivity\s+and\s+specificity|\bstard\b|\bquadas-?2\b|\bbuderer\b|roc\s+curve|\bauc\b)\b", combined)
+        re.search(r"\b(?:diagnostic\s+accuracy|sensitivity\s+and\s+specificity|\bstard\b|\bquadas-?2\b|\bbuderer\b|roc\s+curve|roc-?auc|area\s+under\s+the\s+roc)\b", combined)
         or any(k in combined for k in ("دقت تشخیصی", "حساسیت و ویژگی", "استاندارد طلایی تشخیصی", "بیومارکر تشخیصی", "شاخص تست تشخیصی"))
     ):
         return "diagnostic"
@@ -1363,10 +1480,7 @@ def classify_study_archetype(
     ):
         return "in_vivo"
 
-    if (
-        re.search(r"\b(?:randomized\s+controlled\s+trial|\brct\b|clinical\s+trial|\bconsort\b|double-?blind|placebo)\b", combined)
-        or any(k in combined for k in ("کارآزمایی بالینی", "کارازمایی بالینی", "کارآزمایی تصادفی", "کارآزمایی کنترل‌شده", "کارآزمایی کنترل شده", "مداخله بالینی تصادفی"))
-    ):
+    if is_rct:
         return "clinical_rct"
 
     if (

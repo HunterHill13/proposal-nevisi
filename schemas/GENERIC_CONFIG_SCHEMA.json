@@ -30,7 +30,12 @@
         "pulmonology",
         "gastroenterology",
         "diagnostics",
-        "basic_biomedical"
+        "basic_biomedical",
+        "health_systems",
+        "epidemiology",
+        "scoping_review",
+        "usability",
+        "digital_health"
       ]
     },
     "study_framework": {
@@ -39,11 +44,45 @@
         "PICO",
         "PECO",
         "DIAGNOSTIC",
+        "DIAGNOSTIC_ACCURACY_AND_BIOMARKER",
         "PROGNOSTIC",
         "MECHANISTIC",
         "EXPERIMENTAL_IN_VITRO",
-        "EXPERIMENTAL_ANIMAL"
+        "EXPERIMENTAL_ANIMAL",
+        "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
+        "EPIDEMIOLOGICAL_OBSERVATIONAL",
+        "EPIDEMIOLOGICAL_CROSS_SECTIONAL",
+        "CLINICAL_RCT",
+        "CLINICAL_TRIAL",
+        "SCOPING_REVIEW",
+        "USABILITY_AND_DIGITAL_HEALTH",
+        "USABILITY"
       ]
+    },
+    "topic": { "type": "string" },
+    "study_family": { "type": "string" },
+    "title_fa": { "type": "string" },
+    "title_en": { "type": "string" },
+    "max_iterations": { "type": "integer", "minimum": 1 },
+    "problem_statement_text": { "type": "string" },
+    "keywords": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "meta_info": {
+      "type": "object",
+      "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+    },
+    "statistical_parameters": {
+      "type": "object",
+      "additionalProperties": { "type": ["string", "number", "boolean", "array", "null"] }
+    },
+    "studies": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "research_problem_model": {
+      "type": "object"
     },
     "time_policy": {
       "type": "object",
@@ -102,7 +141,8 @@
         },
         "template_sections_count": {
           "type": "integer",
-          "default": 14
+          "enum": [14, 28],
+          "default": 28
         },
         "require_individual_reference_paragraphs": {
           "type": "boolean",

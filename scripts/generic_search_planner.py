@@ -169,7 +169,7 @@ class EuropePMCAdapter(BaseSearchAdapter):
     def translate_query(self, canonical_query: str) -> str:
         q = canonical_query
         q = re.sub(r'"([^"]+)"\[Title/Abstract\]', r'(TITLE:"\1" OR ABS:"\1")', q)
-        q = re.sub(r'"([^"]+)"\[MeSH Terms\]', r'KW:"\1"', q)
+        q = re.sub(r'"([^"]+)"\[MeSH Terms\]', r'(MESH:"\1" OR KW:"\1")', q)
         return q.strip()
 
     def normalize_record(self, raw_record: Dict[str, Any]) -> Dict[str, Any]:
@@ -717,7 +717,10 @@ class GenericSearchPlanner:
                 adaptive_queries.append(f'("{primary_agent}" AND ("therapeutic index" OR "cytotoxicity threshold" OR "maximum tolerated dose" OR "adverse effect"))')
             elif "MECHANIS" in stream:
                 pathways = decomp["mechanistic_facets"]["pathways"]
-                p_term = pathways[0] if pathways else "pathway"
+                if isinstance(pathways, str):
+                    p_term = pathways.strip() or "pathway"
+                else:
+                    p_term = pathways[0] if pathways else "pathway"
                 adaptive_queries.append(f'("{primary_agent}" AND "{p_term}" AND ("molecular mechanism" OR "target phosphorylation" OR "cascade"))')
             elif "REPLICATION" in stream:
                 adaptive_queries.append(f'("{primary_agent}" AND "{cond_term}" AND ("replication study" OR "multicenter validation" OR "reproducibility"))')
@@ -1014,11 +1017,20 @@ class GenericSearchPlanner:
             authors = rec.get("authors") or []
             surnames = []
             for a in authors:
-                parts = str(a).strip().split()
-                if parts:
-                    clean = re.sub(r'[^a-z]', '', parts[-1].lower())
-                    if clean:
-                        surnames.append(clean)
+                a_str = str(a).strip()
+                if not a_str:
+                    continue
+                if "," in a_str:
+                    cand = a_str.split(",", 1)[0].strip()
+                else:
+                    parts = a_str.split()
+                    if len(parts) >= 2 and len(re.sub(r'[^A-Za-z]', '', parts[-1])) <= 3 and parts[-1].replace(".", "").isupper():
+                        cand = parts[0]
+                    else:
+                        cand = parts[-1]
+                clean = re.sub(r'[^a-z]', '', cand.lower())
+                if clean:
+                    surnames.append(clean)
             return surnames
 
         # Index identifiers to record indices

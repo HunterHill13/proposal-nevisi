@@ -60,14 +60,15 @@ class GenericClaimEntailmentEngine:
         is_suspicious = False
         flagged_patterns = []
         
-        # Check zero-width hidden characters
-        has_zero_width = any(c in text for c in cls.ZERO_WIDTH_CHARS)
+        # Check zero-width hidden characters (strictly preserve Persian ZWNJ \u200c and ZWJ \u200d)
+        non_persian_zw = [c for c in cls.ZERO_WIDTH_CHARS if c not in ("\u200c", "\u200d")]
+        has_zero_width = any(c in text for c in non_persian_zw)
         if has_zero_width:
             is_suspicious = True
             flagged_patterns.append("ZERO_WIDTH_CHARACTER_OBFUSCATION")
 
         cleaned = text
-        for c in cls.ZERO_WIDTH_CHARS:
+        for c in non_persian_zw:
             cleaned = cleaned.replace(c, '')
 
         for pat in cls.INJECTION_PATTERNS:
@@ -213,8 +214,9 @@ class GenericClaimEntailmentEngine:
     def detect_causal_overclaim(claim_text: str, source_study_design: str) -> Optional[Dict[str, str]]:
         """Flags unwarranted causal claims derived from observational designs."""
         text_lower = claim_text.lower()
+        persian_causal = [r'موجب\s+ایجاد', r'علت\s+مستقیم', r'به[\s\u200c]+طور\s+قطع\s+باعث', r'ثابت\s+می[\s\u200c]*کند\s+که\s+عامل']
         if source_study_design in OBSERVATIONAL_DESIGNS:
-            for pattern in CAUSAL_VERBS:
+            for pattern in CAUSAL_VERBS + persian_causal:
                 if re.search(pattern, text_lower):
                     return {
                         "flag": "OVERCLAIM_CAUSAL_INFERENCE_FROM_OBSERVATIONAL_DATA",
@@ -229,7 +231,8 @@ class GenericClaimEntailmentEngine:
         text_lower = claim_text.lower()
         clinical_markers = [
             r'\bclinical efficacy\b', r'\bpatient cure\b', r'\btreats human\b',
-            r'\beffective in patients\b', r'\btherapeutic cure\b', r'\bclinical outcome\b'
+            r'\beffective in patients\b', r'\btherapeutic cure\b', r'\bclinical outcome\b',
+            r'اثربخشی\s+بالینی\s+در\s+بیماران', r'درمان\s+قطعی\s+بیماران', r'کارایی\s+بالینی\s+انسانی'
         ]
         is_preclinical = (
             "IN_VITRO" in source_study_design.upper() or
@@ -382,15 +385,19 @@ class GenericClaimEntailmentEngine:
                 entailment_status = "PARTIALLY_SUPPORTED"
                 directness = "PARTIAL"
 
-        # Check numbers in claim against facts
+        # Check numbers in claim against facts (boundary-matched)
         claim_numbers = cls.extract_numbers(claim_text)
         untraced_numbers = []
         if supporting_facts:
             fact_texts = " ".join([str(f.get("text_or_data", "")) for f in supporting_facts])
             for num in claim_numbers:
                 core_num = re.findall(r'\d+(?:\.\d+)?', num)
-                if core_num and core_num[0] not in fact_texts:
+                if core_num and not re.search(r'(?<![\d\.])' + re.escape(core_num[0]) + r'(?![\d\.])', fact_texts):
                     untraced_numbers.append(num)
+
+        if untraced_numbers and entailment_status not in ("CONTRADICTED", "UNSUPPORTED"):
+            entailment_status = "UNSUPPORTED"
+            directness = "HALLUCINATION_RISK"
 
         # Audit synergy fallacy
         synergy_check = cls.check_synergy_fallacy(claim_text, supporting_facts, source_study)
@@ -426,7 +433,12 @@ class GenericClaimEntailmentEngine:
             source_study.get("is_combination_study") or
             "combination" in str(source_study.get("study_design", "")).lower()
         )
-        has_metric = any("ci" in str(f.get("text_or_data", "")).lower() or "synergy" in str(f.get("text_or_data", "")).lower() for f in supporting_facts)
+        has_metric = any(
+            re.search(r'\bci\b', str(f.get("text_or_data", "")), re.IGNORECASE)
+            or "combination index" in str(f.get("text_or_data", "")).lower()
+            or "synergy" in str(f.get("text_or_data", "")).lower()
+            for f in supporting_facts
+        )
 
         if not (has_combo_assay or has_metric):
             return {
@@ -520,15 +532,39 @@ class GenericClaimEntailmentEngine:
             unit_to = t.get("unit_to")
 
             if orig is not None and formula and final_val is not None:
-                verified_transforms.append({
-                    "transformation_id": t.get("transformation_id", "TR_01"),
-                    "original_value": orig,
-                    "unit_from": unit_from,
-                    "formula": formula,
-                    "final_value": final_val,
-                    "unit_to": unit_to,
-                    "is_traceable": True
-                })
+                arithmetic_ok = True
+                try:
+                    orig_f = float(orig)
+                    final_f = float(final_val)
+                    f_str = str(formula).strip()
+                    m_op = re.match(r'^(?:x|orig(?:inal)?|value)\s*([*/+-])\s*([0-9\.]+)$', f_str, re.IGNORECASE)
+                    if m_op:
+                        op, factor = m_op.group(1), float(m_op.group(2))
+                        expected = (
+                            orig_f * factor if op == "*" else
+                            (orig_f / factor if op == "/" and factor != 0 else
+                             (orig_f + factor if op == "+" else orig_f - factor))
+                        )
+                        if abs(expected - final_f) > max(1e-3, 0.05 * abs(expected)):
+                            arithmetic_ok = False
+                except (ValueError, TypeError, ZeroDivisionError):
+                    pass
+
+                if arithmetic_ok:
+                    verified_transforms.append({
+                        "transformation_id": t.get("transformation_id", "TR_01"),
+                        "original_value": orig,
+                        "unit_from": unit_from,
+                        "formula": formula,
+                        "final_value": final_val,
+                        "unit_to": unit_to,
+                        "is_traceable": True
+                    })
+                else:
+                    invalid_transforms.append({
+                        "transformation": t,
+                        "reason": "ARITHMETIC_TRANSFORMATION_MISMATCH"
+                    })
             else:
                 invalid_transforms.append({
                     "transformation": t,

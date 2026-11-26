@@ -81,13 +81,11 @@ class TestV132ZeroBiasAndSearchHardening(unittest.TestCase):
         self.assertNotIn("Neoplasm", q_infect)
         self.assertNotIn("cancer", q_infect.lower())
 
-        # 4. Clean fallback for unknown Persian topic
+        # 4. Fail-closed UnmappedTopicKeywordsError for unmapped pure-Persian topic
         unknown_topic = "یک موضوع کاملا عمومی در حوزه سلامت اجتماعی"
-        q_clean = MeSHQueryExpander.build_tier1_precision_mesh_query(unknown_topic)
-        self.assertIn("Biomedical Research", q_clean)
-        self.assertNotIn("Apoptosis", q_clean)
-        self.assertNotIn("Drug Synergism", q_clean)
-        self.assertNotIn("cancer", q_clean.lower())
+        with self.assertRaises(Exception) as ctx:
+            MeSHQueryExpander.build_tier1_precision_mesh_query(unknown_topic)
+        self.assertIn("UnmappedTopicKeywordsError", type(ctx.exception).__name__)
 
     def test_03_quadas2_spectrum_bias_evaluation_diagnostic(self):
         """Diagnostic accuracy proposals are audited against QUADAS-2 for spectrum bias."""

@@ -18,6 +18,7 @@ Implements the approved, publication-grade academic layout:
 import os
 import sys
 import re
+import json
 import shutil
 import tempfile
 import argparse
@@ -42,30 +43,13 @@ except ImportError:
     except ImportError:
         NativeOmmlMathEngine = None
 
-# Optional MathML to OMML XSLT converter
-HAS_XSLT_OMML = False
-xslt_transform = None
-try:
-    from lxml import etree
-    from latex2mathml.converter import convert as latex2mathml_convert
-    xslt_path = r'C:\Program Files\Microsoft Office\root\Office16\MML2OMML.XSL'
-    if os.path.exists(xslt_path):
-        xslt_doc = etree.parse(xslt_path)
-        xslt_transform = etree.XSLT(xslt_doc)
-        HAS_XSLT_OMML = True
-except Exception:
-    HAS_XSLT_OMML = False
-
 def latex_to_omml_element(latex_code: str):
-    """Converts LaTeX math string to Word native OMML XML element using Microsoft XSLT."""
-    if not HAS_XSLT_OMML or xslt_transform is None:
+    """Converts LaTeX math string to Word native OMML XML element solely via NativeOmmlMathEngine."""
+    if NativeOmmlMathEngine is None:
         return None
     try:
-        mathml = latex2mathml_convert(latex_code)
-        dom = etree.fromstring(mathml)
-        new_dom = xslt_transform(dom)
-        omml_str = etree.tostring(new_dom.getroot(), encoding='utf-8').decode('utf-8')
-        return parse_xml(omml_str)
+        omml_str = NativeOmmlMathEngine.convert_latex_to_omml(latex_code, is_display=True)
+        return parse_xml(omml_str) if omml_str else None
     except Exception:
         return None
 
@@ -233,7 +217,7 @@ def add_bidi_text(p, text, font_name="Dubai", size_pt=10.5, bold=False, italic=F
             add_r(p, tok, font_name=font_name, size_pt=size_pt, bold=bold, italic=italic, color_rgb=color_rgb, is_rtl=True)
 
 def add_formatted_bidi_text(p, text, font_name="Dubai", size_pt=10.5, default_bold=False, default_italic=False, color_rgb=(0x2D, 0x37, 0x48)):
-    segments = re.split(r'(\*\*.*?\*\*|\*.*?\*)', text)
+    segments = re.split(r'(\*\*.*?\*\*|(?<![A-Za-z0-9])\*[^\*\n]+?\*(?![A-Za-z0-9]))', text)
     for seg in segments:
         if not seg:
             continue
@@ -727,19 +711,36 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
         s.right_margin = Inches(0.8)
         s._sectPr.append(parse_xml(f'<w:bidi {nsdecls("w")}/>'))
         s._sectPr.append(parse_xml(f'<w:rtlGutter {nsdecls("w")}/>'))
+        s.different_first_page_header_footer = True
 
         hp = s.header.paragraphs[0]
         apply_rtl_right(hp, space_before=0, space_after=0)
-        add_r(hp, "پروپوزال طرح پژوهشی مصوب دانشگاهی | شیوه‌نامه رسمی وزارت بهداشت", font_name="Dubai", size_pt=8.5, color_rgb=(0x71, 0x80, 0x96))
+        add_r(hp, "پروپوزال طرح پژوهشی مصوب دانشگاهی | شیوه‌نامه رسمی وزارت بهداشت", font_name=font_name, size_pt=8.5, color_rgb=(0x71, 0x80, 0x96))
 
         fp = s.footer.paragraphs[0]
         apply_rtl_center(fp, space_before=0, space_after=0)
-        add_r(fp, "سند رسمی پروپوزال پژوهشی — سامانه پژوهشیار", font_name="Dubai", size_pt=8.5, color_rgb=(0xA0, 0xAE, 0xC0))
+        add_r(fp, "سند رسمی پروپوزال پژوهشی — سامانه پژوهشیار", font_name=font_name, size_pt=8.5, color_rgb=(0xA0, 0xAE, 0xC0))
 
     with open(md_path, 'r', encoding='utf-8') as f:
         md_text = f.read()
 
     resolved_meta = extract_proposal_metadata(md_text)
+    # Sibling PROPOSAL_SPEC.json / PROPOSAL_RESEARCH_DOSSIER.json lookup
+    md_dir = os.path.dirname(os.path.abspath(md_path))
+    for sib_name in ("PROPOSAL_SPEC.json", "PROPOSAL_RESEARCH_DOSSIER.json"):
+        sib_path = os.path.join(md_dir, sib_name)
+        if os.path.exists(sib_path):
+            try:
+                with open(sib_path, "r", encoding="utf-8") as sf:
+                    sib_data = json.load(sf)
+                if isinstance(sib_data, dict):
+                    for k in ("title_en", "english_title", "research_title_en", "title_fa", "fa_title", "university", "department"):
+                        if sib_data.get(k) and not resolved_meta.get(k):
+                            resolved_meta[k] = str(sib_data[k])
+                    if sib_data.get("research_title_en") and not resolved_meta.get("english_title"):
+                        resolved_meta["english_title"] = str(sib_data["research_title_en"])
+            except Exception:
+                pass
     if meta_info:
         resolved_meta.update({k: v for k, v in meta_info.items() if v})
 
@@ -751,11 +752,56 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
 
     in_table = False
     table_lines = []
+    in_math_block = False
+    math_block_lines = []
+    math_block_end = "$$"
+    in_callout = False
+    callout_lines = []
     is_refs = False
     cover_rendered = False
 
     for line in lines:
         stripped = line.strip()
+
+        if in_math_block:
+            if stripped.endswith(math_block_end):
+                tail = stripped[:-len(math_block_end)].strip()
+                if tail:
+                    math_block_lines.append(tail)
+                add_formula_box(doc, " ".join(math_block_lines).strip())
+                math_block_lines = []
+                in_math_block = False
+            else:
+                math_block_lines.append(stripped)
+            continue
+
+        if (stripped.startswith('$$') and not stripped.endswith('$$')) or (stripped.startswith(r'\[') and not stripped.endswith(r'\]')):
+            if in_callout and callout_lines:
+                add_callout_box(doc, "\n".join(callout_lines))
+                callout_lines = []
+                in_callout = False
+            if in_table and table_lines:
+                render_styled_table(doc, table_lines)
+                table_lines = []
+                in_table = False
+            in_math_block = True
+            math_block_end = "$$" if stripped.startswith('$$') else r"\]"
+            first_part = stripped[2:].strip()
+            math_block_lines = [first_part] if first_part else []
+            continue
+
+        if stripped.startswith('>'):
+            if in_table and table_lines:
+                render_styled_table(doc, table_lines)
+                table_lines = []
+                in_table = False
+            in_callout = True
+            callout_lines.append(stripped)
+            continue
+        elif in_callout:
+            add_callout_box(doc, "\n".join(callout_lines))
+            callout_lines = []
+            in_callout = False
 
         if stripped.startswith('|') and stripped.endswith('|'):
             in_table = True
@@ -837,6 +883,10 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
         else:
             add_body_p(doc, stripped)
 
+    if in_callout and callout_lines:
+        add_callout_box(doc, "\n".join(callout_lines))
+    if in_math_block and math_block_lines:
+        add_formula_box(doc, " ".join(math_block_lines).strip())
     if in_table and table_lines:
         render_styled_table(doc, table_lines)
 
@@ -851,6 +901,14 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
                 os.remove(temp_docx)
             except Exception:
                 pass
+
+    try:
+        report = DocxBuilder.inspect_docx_file(output_docx_path, source_md_path=md_path, expected_font=font_name)
+        report_path = os.path.join(os.path.dirname(os.path.abspath(output_docx_path)), "DOCX_INSPECTION_REPORT.json")
+        with open(report_path, "w", encoding="utf-8") as rf:
+            json.dump(report, rf, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
 
     print(f"Master Word DOCX successfully generated at: {output_docx_path}", file=sys.stderr)
 
@@ -886,7 +944,12 @@ class DocxBuilder:
                     os.remove(temp_md)
 
     @classmethod
-    def inspect_docx_file(cls, docx_path: str) -> Dict[str, Any]:
+    def inspect_docx_file(
+        cls,
+        docx_path: str,
+        source_md_path: Optional[str] = None,
+        expected_font: str = "Dubai",
+    ) -> Dict[str, Any]:
         if not os.path.exists(docx_path):
             return {"inspection_status": "FILE_NOT_FOUND", "file_exists": False, "verified": False}
 
@@ -902,21 +965,35 @@ class DocxBuilder:
         h2_headings: List[str] = []
         h1_numbers: List[int] = []
         has_bidi = False
-        has_dubai = False
+        has_expected_font = False
+        omml_elements_count = 0
+        justified_soft_breaks_count = 0
+        leaked_latex_tokens: List[str] = []
+        leaked_markdown_tokens: List[str] = []
 
         digits_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
+        latex_leak_re = re.compile(r'\\(?:frac|sqrt|sum|prod|int|alpha|beta|gamma|sigma|Delta|pm|times|cdot|leq|geq|approx|neq)\b|\$\$')
+        md_leak_re = re.compile(r'(?:\*\*[^*]+\*\*|^#{1,4}\s+)')
 
         for p in doc.paragraphs:
             p_xml = p._p.xml
             if "<w:bidi" in p_xml:
                 has_bidi = True
-            if 'w:cs="Dubai"' in p_xml or 'w:ascii="Dubai"' in p_xml:
-                has_dubai = True
-            
+            if f'w:cs="{expected_font}"' in p_xml or f'w:ascii="{expected_font}"' in p_xml:
+                has_expected_font = True
+            omml_elements_count += p_xml.count("<m:oMath")
+            if 'w:val="both"' in p_xml and '<w:br' in p_xml and '<w:br w:type="page"' not in p_xml:
+                justified_soft_breaks_count += 1
+
             p_text = p.text.strip()
+            for lm in latex_leak_re.findall(p_text):
+                leaked_latex_tokens.append(lm)
+            if md_leak_re.search(p_text):
+                leaked_markdown_tokens.append(p_text[:60])
+
             m_h1 = re.match(r'^([0-9]{1,2}|[۰-۹]{1,2})\.\s+', p_text)
             is_h1_size = ('w:sz w:val="28"' in p_xml or 'w:szCs w:val="28"' in p_xml or any(r.font.size and r.font.size.pt >= 13.5 for r in p.runs))
-            
+
             if m_h1 and is_h1_size:
                 num_str = m_h1.group(1).translate(digits_map)
                 num_val = int(num_str) if num_str.isdigit() else None
@@ -928,10 +1005,37 @@ class DocxBuilder:
 
         tables_count = len(doc.tables)
         has_table_headers = False
+        all_tables_have_tblHeader = True
+        all_rows_have_cantSplit = True
         if tables_count > 0:
             first_tbl = doc.tables[0]
             if len(first_tbl.rows) > 0 and len(first_tbl.rows[0].cells) > 0:
                 has_table_headers = True
+            for tbl in doc.tables:
+                tbl_xml = tbl._tbl.xml
+                omml_elements_count += tbl_xml.count("<m:oMath")
+                if len(tbl.rows) > 0:
+                    row0_xml = tbl.rows[0]._tr.xml
+                    if "<w:tblHeader" not in row0_xml:
+                        all_tables_have_tblHeader = False
+                    for r in tbl.rows:
+                        if "<w:cantSplit" not in r._tr.xml:
+                            all_rows_have_cantSplit = False
+        else:
+            all_tables_have_tblHeader = False
+            all_rows_have_cantSplit = False
+
+        source_has_math = False
+        if source_md_path and os.path.exists(source_md_path):
+            try:
+                with open(source_md_path, "r", encoding="utf-8") as smf:
+                    src_txt = smf.read()
+                source_has_math = bool(re.search(r'\$\$[^$]+\$\$|\\\[[\s\S]+?\\\]|\\(?:frac|sqrt|sum|prod|int)\b', src_txt))
+            except Exception:
+                pass
+
+        first_page_header_suppressed = all(bool(s.different_first_page_header_footer) for s in doc.sections) if doc.sections else False
+        cover_page_present = any("پروپوزال طرح پژوهشی" in p.text or "عنوان فارسی" in p.text for p in doc.paragraphs[:15]) or (tables_count > 0)
 
         is_28_section = (max(h1_numbers) > 14) if h1_numbers else False
         if is_28_section:
@@ -944,7 +1048,9 @@ class DocxBuilder:
         has_duplicate_h1 = len(h1_numbers) != len(set(h1_numbers))
         is_strictly_ordered = (h1_numbers == sorted(h1_numbers)) if h1_numbers else False
 
-        is_valid = bool(sections_present and subsecs_present and has_bidi and has_dubai and tables_count >= 1 and not has_duplicate_h1 and is_strictly_ordered)
+        hard_05_pass = (len(leaked_latex_tokens) == 0) and (omml_elements_count > 0 if source_has_math else True)
+        hard_07_pass = bool(has_bidi and has_expected_font and justified_soft_breaks_count == 0 and first_page_header_suppressed)
+        is_valid = bool(sections_present and subsecs_present and has_bidi and has_expected_font and tables_count >= 1 and not has_duplicate_h1 and is_strictly_ordered and hard_05_pass)
 
         status = "INSPECTION_PASSED"
         if not is_valid:
@@ -957,6 +1063,7 @@ class DocxBuilder:
 
         return {
             "inspection_status": status,
+            "docx_path": docx_path,
             "verified": is_valid,
             "paragraphs_count": len(doc.paragraphs),
             "h1_headings_count": len(h1_headings),
@@ -970,7 +1077,20 @@ class DocxBuilder:
             "tables_count": tables_count,
             "has_table_headers": has_table_headers,
             "openxml_rtl_bidi_detected": has_bidi,
-            "dubai_font_detected": has_dubai
+            "dubai_font_detected": has_expected_font,
+            "source_has_math": source_has_math,
+            "omml_elements_count": omml_elements_count,
+            "leaked_latex_tokens": leaked_latex_tokens,
+            "leaked_markdown_tokens": leaked_markdown_tokens,
+            "justified_soft_breaks_count": justified_soft_breaks_count,
+            "all_tables_have_tblHeader": all_tables_have_tblHeader,
+            "all_rows_have_cantSplit": all_rows_have_cantSplit,
+            "first_page_header_suppressed": first_page_header_suppressed,
+            "cover_page_present": cover_page_present,
+            "font_verified": has_expected_font,
+            "hard_05_pass": hard_05_pass,
+            "hard_07_pass": hard_07_pass,
+            "issues": []
         }
 
 def main():
@@ -978,8 +1098,18 @@ def main():
     parser.add_argument("input_md", help="Path to input Markdown proposal file")
     parser.add_argument("output_docx", help="Path to output Word .docx file")
     parser.add_argument("--font", default="Dubai", help="Persian font name (default: Dubai)")
+    parser.add_argument("--spec-file", default="", help="Optional PROPOSAL_SPEC.json metadata file")
     args = parser.parse_args()
-    build_proposal_docx(args.input_md, args.output_docx, font_name=args.font)
+    meta_info = None
+    if args.spec_file and os.path.exists(args.spec_file):
+        try:
+            with open(args.spec_file, "r", encoding="utf-8") as sf:
+                loaded = json.load(sf)
+            if isinstance(loaded, dict):
+                meta_info = loaded.get("meta_info") or loaded
+        except Exception:
+            pass
+    build_proposal_docx(args.input_md, args.output_docx, font_name=args.font, meta_info=meta_info)
 
 if __name__ == "__main__":
     main()

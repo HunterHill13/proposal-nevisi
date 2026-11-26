@@ -118,8 +118,8 @@ class CompoundEntityNormalizer:
     # Patterns for Explicit Pure Compounds (with stated purity or analytical standard)
     EXPLICIT_PURE_PATTERNS = [
         r'\b(?:isolated|purified|analytical\s+standard|reference\s+standard|pure\s+compound|chromatographically\s+pure)\b',
-        r'\b(?:purity|خلوص)\s*(?:>=|≥|>|درصد|%|of)?\s*\d{2}(?:\.\d+)?\s*%',
-        r'\b\d{2}(?:\.\d+)?\s*%\s*(?:pure|purity|خلوص)\b',
+        r'\b(?:purity|خلوص)\s*(?:>=|≥|>|درصد|%|of)?\s*(?:100|9[5-9])(?:\.\d+)?\s*%',
+        r'\b(?:100|9[5-9])(?:\.\d+)?\s*%\s*(?:pure|purity|خلوص)\b',
         r'ماده\s+(?:تخلیص‌?شده|موثره\s+خالص|استاندارد\s+مرجع)',
         r'ترکیب\s+خالص'
     ]
@@ -166,8 +166,12 @@ class CompoundEntityNormalizer:
                 detected_solvent = s_name
                 break
 
-        # Check explicit analytical purity (e.g. >=98% purity)
-        purity_match = re.search(r'(\b\d{2}(?:\.\d+)?\s*%)|(?:purity|خلوص)\s*[:=]?\s*(\d{2}(?:\.\d+)?\s*%)', text_clean, re.IGNORECASE)
+        # Check explicit analytical purity (e.g. >=98% purity, 100%, excluding media like 10% FBS / 5% CO2)
+        purity_match = re.search(
+            r'(?:purity|خلوص)\s*[:=>≥]*\s*((?:100|9\d)(?:\.\d+)?\s*%)|((?:100|9\d)(?:\.\d+)?\s*%)\s*(?:pure|purity|خلوص)',
+            text_clean,
+            re.IGNORECASE,
+        )
         analytical_purity = "NOT_REPORTED"
         purity_spec = None
         if explicit_purity:
@@ -323,10 +327,15 @@ class CompoundEntityNormalizer:
         # Check if analytical purity was explicitly reported
         is_explicit_pure = any(re.search(pat, text_lower, re.IGNORECASE) for pat in cls.EXPLICIT_PURE_PATTERNS)
         
-        warnings = [
-            "PURE_COMPOUND: رعایت حد مجاز حلال ناقل (DMSO <= 0.1% v/v) برای پیشگیری از سمیت پس‌زمینه الزامی است.",
-            "بررسی حلالیت آبی و پیشگیری از رسوب میکروکریستالی در غلظت‌های بالا الزامی است."
-        ]
+        is_small_molecule = not any(
+            k in text_lower for k in ("virus", "viral", "antibody", "mab", "peptide", "protein", "mrna", "vaccine", "device", "app", "digital", "survey", "extract")
+        )
+        warnings = []
+        if is_small_molecule:
+            warnings.extend([
+                "PURE_COMPOUND: رعایت حد مجاز حلال ناقل (DMSO <= 0.1% v/v) برای پیشگیری از سمیت پس‌زمینه الزامی است.",
+                "بررسی حلالیت آبی و پیشگیری از رسوب میکروکریستالی در غلظت‌های بالا الزامی است."
+            ])
 
         if analytical_purity == "NOT_REPORTED" and not is_explicit_pure:
             warnings.append(

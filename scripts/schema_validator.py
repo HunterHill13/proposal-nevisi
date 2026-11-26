@@ -109,11 +109,14 @@ class SchemaValidator:
 
             # Check properties
             props = schema.get("properties", {})
+            add_props = schema.get("additionalProperties", True)
             for key, val in instance.items():
                 if key in props:
                     errors.extend(cls.validate(val, props[key], path=f"{path}.{key}"))
-                elif schema.get("additionalProperties") is False:
+                elif add_props is False:
                     errors.append(f"[{path}] Additional property '{key}' is not allowed by schema.")
+                elif isinstance(add_props, dict):
+                    errors.extend(cls.validate(val, add_props, path=f"{path}.{key}"))
 
         # 6. Array validation
         if isinstance(instance, list):

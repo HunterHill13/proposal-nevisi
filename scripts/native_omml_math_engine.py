@@ -122,24 +122,33 @@ class NativeOmmlMathEngine:
 
     @classmethod
     def _replace_sqrts_unicode(cls, text: str) -> str:
-        """Recursively translates nested \\sqrt{x} -> √(x) from inside out."""
+        """Recursively translates nested \\sqrt[n]{x} and \\sqrt{x} from inside out."""
         while True:
             idx = text.rfind(r'\sqrt')
             if idx == -1:
                 break
-            arg_start = text.find('{', idx + 5)
-            if arg_start == -1 or text[idx + 5:arg_start].strip() != '':
-                # Unbraced \sqrt x
-                m = re.match(r'\\sqrt\s*([0-9a-zA-Z])', text[idx:])
+            p = idx + 5
+            while p < len(text) and text[p].isspace():
+                p += 1
+            deg_str = ""
+            if p < len(text) and text[p] == '[':
+                close_br = text.find(']', p + 1)
+                if close_br != -1:
+                    deg_str = text[p + 1:close_br].strip()
+                    p = close_br + 1
+                    while p < len(text) and text[p].isspace():
+                        p += 1
+            if p >= len(text) or text[p] != '{':
+                m = re.match(r'\s*([0-9a-zA-Z])', text[p:])
                 if m:
-                    replacement = f'√({m.group(1)})'
-                    text = text[:idx] + replacement + text[idx + len(m.group(0)):]
+                    replacement = f'{deg_str}√({m.group(1)})' if deg_str else f'√({m.group(1)})'
+                    text = text[:idx] + replacement + text[p + len(m.group(0)):]
                     continue
                 break
-            arg, end_pos = cls._extract_braced_arg(text, arg_start)
+            arg, end_pos = cls._extract_braced_arg(text, p)
             if arg is None:
                 break
-            replacement = f'√({arg})'
+            replacement = f'{deg_str}√({arg})' if deg_str else f'√({arg})'
             text = text[:idx] + replacement + text[end_pos:]
         return text
 
@@ -150,6 +159,10 @@ class NativeOmmlMathEngine:
         Zero raw backslashes, braces, or command names (frac, sqrt, bar, hat) remain.
         """
         clean, _ = cls.strip_latex_delimiters(latex_expr)
+
+        # 0. Unwrap sizing commands and \text{...} / \mathrm{...} / \mathbf{...}
+        clean = re.sub(r'\\(?:left|right|big|Big|bigg|Bigg)\b', '', clean)
+        clean = re.sub(r'\\(?:text|mathrm|mathbf)\{([^{}]*)\}', r'\1', clean)
         
         # 1. Recursive nested fractions \frac{a}{b} -> (a / b)
         clean = cls._replace_fractions_unicode(clean)
@@ -167,9 +180,13 @@ class NativeOmmlMathEngine:
         clean = re.sub(r'\\dot\{([^{}]+)\}', r'\1̇', clean)
         clean = re.sub(r'\\ddot\{([^{}]+)\}', r'\1̈', clean)
 
-        # 4. Replace Greek & Math symbols
-        for sym, uni in cls.LATEX_TO_UNICODE.items():
-            clean = clean.replace(sym, uni)
+        # 4. Command-bounded Greek & Math symbol substitution (longest first)
+        for sym in sorted(cls.LATEX_TO_UNICODE.keys(), key=len, reverse=True):
+            uni = cls.LATEX_TO_UNICODE[sym]
+            if sym.startswith('\\') and sym[-1].isalpha():
+                clean = re.sub(re.escape(sym) + r'(?![a-zA-Z])', lambda _m, u=uni: u, clean)
+            else:
+                clean = clean.replace(sym, uni)
 
         # 5. Replace superscripts ^2 or ^{...}
         def _sub_sup(m):
@@ -192,11 +209,172 @@ class NativeOmmlMathEngine:
         return clean
 
     @classmethod
+    def _parse_omml_script_arg(cls, text: str, pos: int) -> Tuple[str, int]:
+        """Parses a single subscript/superscript argument ({...} or single char/command) into OMML."""
+        n = len(text)
+        while pos < n and text[pos].isspace():
+            pos += 1
+        if pos >= n:
+            return "", pos
+        if text[pos] == '{':
+            arg, end_pos = cls._extract_braced_arg(text, pos)
+            if arg is not None:
+                return cls._convert_latex_to_omml_body_native(arg), end_pos
+        m_cmd = re.match(r'\\[a-zA-Z]+', text[pos:])
+        if m_cmd:
+            cmd = m_cmd.group(0)
+            uni = cls.LATEX_TO_UNICODE.get(cmd, cmd)
+            return f'<m:r><m:t>{uni}</m:t></m:r>', pos + len(cmd)
+        ch = text[pos]
+        esc = '&amp;' if ch == '&' else ('&lt;' if ch == '<' else ('&gt;' if ch == '>' else ch))
+        return f'<m:r><m:t>{esc}</m:t></m:r>', pos + 1
+
+    @classmethod
+    def _parse_omml_atom(cls, text: str, i: int) -> Tuple[str, int]:
+        """Parses a single base atom (fraction, sqrt, n-ary, delimiter, group, command, or char)."""
+        n = len(text)
+        while i < n and text[i].isspace():
+            i += 1
+        if i >= n:
+            return "", i
+
+        # Unwrap sizing commands (\left, \right, \big, etc.)
+        m_size = re.match(r'\\(?:left|right|big|Big|bigg|Bigg)(?![a-zA-Z])\s*', text[i:])
+        if m_size:
+            return cls._parse_omml_atom(text, i + len(m_size.group(0)))
+
+        # \frac{num}{den}
+        if re.match(r'\\frac(?![a-zA-Z])', text[i:]):
+            p = i + 5
+            while p < n and text[p].isspace():
+                p += 1
+            if p < n and text[p] == '{':
+                num, p2 = cls._extract_braced_arg(text, p)
+                while p2 < n and text[p2].isspace():
+                    p2 += 1
+                if num is not None and p2 < n and text[p2] == '{':
+                    den, p3 = cls._extract_braced_arg(text, p2)
+                    if den is not None:
+                        num_omml = cls._convert_latex_to_omml_body_native(num)
+                        den_omml = cls._convert_latex_to_omml_body_native(den)
+                        return f'<m:f><m:num>{num_omml}</m:num><m:den>{den_omml}</m:den></m:f>', p3
+
+        # \sqrt[deg]{arg} or \sqrt{arg}
+        if re.match(r'\\sqrt(?![a-zA-Z])', text[i:]):
+            p = i + 5
+            while p < n and text[p].isspace():
+                p += 1
+            deg_omml = ""
+            if p < n and text[p] == '[':
+                close_b = text.find(']', p + 1)
+                if close_b != -1:
+                    deg_omml = cls._convert_latex_to_omml_body_native(text[p + 1:close_b])
+                    p = close_b + 1
+                    while p < n and text[p].isspace():
+                        p += 1
+            if p < n and text[p] == '{':
+                arg, p2 = cls._extract_braced_arg(text, p)
+                if arg is not None:
+                    arg_omml = cls._convert_latex_to_omml_body_native(arg)
+                    if deg_omml:
+                        return f'<m:rad><m:deg>{deg_omml}</m:deg><m:e>{arg_omml}</m:e></m:rad>', p2
+                    return f'<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:e>{arg_omml}</m:e></m:rad>', p2
+
+        # \text{...}, \mathrm{...}, \mathbf{...}
+        m_txt = re.match(r'\\(text|mathrm|mathbf)\s*\{', text[i:])
+        if m_txt:
+            p = i + len(m_txt.group(0)) - 1
+            arg, p2 = cls._extract_braced_arg(text, p)
+            if arg is not None:
+                esc = arg.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                return f'<m:r><m:rPr><m:nor/></m:rPr><m:t>{esc}</m:t></m:r>', p2
+
+        # Accents: \hat, \bar, \overline, \tilde, \vec
+        m_acc = re.match(r'\\(hat|bar|overline|tilde|vec)\s*\{', text[i:])
+        if m_acc:
+            acc_type = m_acc.group(1)
+            p = i + len(m_acc.group(0)) - 1
+            arg, p2 = cls._extract_braced_arg(text, p)
+            if arg is not None:
+                chr_map = {"hat": "^", "bar": "¯", "overline": "¯", "tilde": "~", "vec": "→"}
+                chr_val = chr_map.get(acc_type, "^")
+                arg_omml = cls._convert_latex_to_omml_body_native(arg)
+                return f'<m:acc><m:accPr><m:chr m:val="{chr_val}"/></m:accPr><m:e>{arg_omml}</m:e></m:acc>', p2
+
+        # N-ary operators: \sum, \prod, \int with optional _{...}^{...} and body <m:e>
+        m_nary = re.match(r'\\(sum|prod|int)(?![a-zA-Z])', text[i:])
+        if m_nary:
+            op_chr = {"sum": "∑", "prod": "∏", "int": "∫"}[m_nary.group(1)]
+            p = i + len(m_nary.group(0))
+            sub_omml, sup_omml = "", ""
+            for _ in range(2):
+                while p < n and text[p].isspace():
+                    p += 1
+                if p < n and text[p] == '_' and not sub_omml:
+                    sub_omml, p = cls._parse_omml_script_arg(text, p + 1)
+                elif p < n and text[p] == '^' and not sup_omml:
+                    sup_omml, p = cls._parse_omml_script_arg(text, p + 1)
+            body_omml, p_end = cls._parse_omml_atom(text, p)
+            sub_xml = f'<m:sub>{sub_omml}</m:sub>' if sub_omml else '<m:sub/>'
+            sup_xml = f'<m:sup>{sup_omml}</m:sup>' if sup_omml else '<m:sup/>'
+            return (
+                f'<m:nary><m:naryPr><m:chr m:val="{op_chr}"/></m:naryPr>'
+                f'{sub_xml}{sup_xml}<m:e>{body_omml}</m:e></m:nary>'
+            ), p_end
+
+        # Braced group {...}
+        if text[i] == '{':
+            inner, p2 = cls._extract_braced_arg(text, i)
+            if inner is not None:
+                return cls._convert_latex_to_omml_body_native(inner), p2
+
+        # Balanced (...) and [...] -> <m:d>
+        if text[i] in ('(', '['):
+            open_ch = text[i]
+            close_ch = ')' if open_ch == '(' else ']'
+            depth = 0
+            j = i
+            while j < n:
+                if text[j] == open_ch:
+                    depth += 1
+                elif text[j] == close_ch:
+                    depth -= 1
+                    if depth == 0:
+                        inner_omml = cls._convert_latex_to_omml_body_native(text[i + 1:j])
+                        return (
+                            f'<m:d><m:dPr><m:begChr m:val="{open_ch}"/><m:endChr m:val="{close_ch}"/></m:dPr>'
+                            f'<m:e>{inner_omml}</m:e></m:d>'
+                        ), j + 1
+                j += 1
+
+        # Greek / symbol command
+        m_cmd = re.match(r'\\[a-zA-Z]+', text[i:])
+        if m_cmd:
+            cmd = m_cmd.group(0)
+            uni = cls.LATEX_TO_UNICODE.get(cmd, cmd)
+            return f'<m:r><m:t>{uni}</m:t></m:r>', i + len(cmd)
+
+        # Identifier or number token
+        m_tok = re.match(r'[a-zA-Z0-9\.]+', text[i:])
+        if m_tok:
+            tok = m_tok.group(0)
+            if len(tok) == 1 or tok.replace('.', '').isdigit():
+                return f'<m:r><m:t>{tok}</m:t></m:r>', i + len(tok)
+            return f'<m:r><m:t>{tok}</m:t></m:r>', i + len(tok)
+
+        char = text[i]
+        if char in ('&', '<', '>'):
+            esc = '&amp;' if char == '&' else ('&lt;' if char == '<' else '&gt;')
+            return f'<m:r><m:t>{esc}</m:t></m:r>', i + 1
+        if char == '-':
+            return '<m:r><m:t>−</m:t></m:r>', i + 1
+        return f'<m:r><m:t>{char}</m:t></m:r>', i + 1
+
+    @classmethod
     def _convert_latex_to_omml_body_native(cls, text: str) -> str:
         """
         Recursively translates LaTeX math expressions directly into native OMML elements
-        (<m:f>, <m:rad>, <m:acc>, <m:sSub>, <m:sSup>, <m:r>) without requiring external libraries.
-        Guarantees that fractions and radicals never degrade to raw text strings.
+        (<m:f>, <m:rad>, <m:acc>, <m:d>, <m:nary>, <m:sSub>, <m:sSup>, <m:sSubSup>, <m:r>).
         """
         text = text.strip()
         if not text:
@@ -207,102 +385,39 @@ class NativeOmmlMathEngine:
         n = len(text)
 
         while i < n:
-            # Check for \frac{num}{den}
-            if text[i:].startswith(r'\frac'):
-                p = i + 5
+            if text[i].isspace():
+                i += 1
+                continue
+            atom_omml, next_i = cls._parse_omml_atom(text, i)
+            if not atom_omml and next_i == i:
+                i += 1
+                continue
+
+            # Check postfix _ and ^ (in either order)
+            sub_omml, sup_omml = None, None
+            p = next_i
+            for _ in range(2):
                 while p < n and text[p].isspace():
                     p += 1
-                if p < n and text[p] == '{':
-                    num, p2 = cls._extract_braced_arg(text, p)
-                    while p2 < n and text[p2].isspace():
-                        p2 += 1
-                    if num is not None and p2 < n and text[p2] == '{':
-                        den, p3 = cls._extract_braced_arg(text, p2)
-                        if den is not None:
-                            num_omml = cls._convert_latex_to_omml_body_native(num)
-                            den_omml = cls._convert_latex_to_omml_body_native(den)
-                            parts.append(f'<m:f><m:num>{num_omml}</m:num><m:den>{den_omml}</m:den></m:f>')
-                            i = p3
-                            continue
+                if p < n and text[p] == '_' and sub_omml is None:
+                    sub_omml, p = cls._parse_omml_script_arg(text, p + 1)
+                elif p < n and text[p] == '^' and sup_omml is None:
+                    sup_omml, p = cls._parse_omml_script_arg(text, p + 1)
+                else:
+                    break
 
-            # Check for \sqrt{arg}
-            if text[i:].startswith(r'\sqrt'):
-                p = i + 5
-                while p < n and text[p].isspace():
-                    p += 1
-                if p < n and text[p] == '{':
-                    arg, p2 = cls._extract_braced_arg(text, p)
-                    if arg is not None:
-                        arg_omml = cls._convert_latex_to_omml_body_native(arg)
-                        parts.append(f'<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:e>{arg_omml}</m:e></m:rad>')
-                        i = p2
-                        continue
-
-            # Check for \hat, \bar, \overline
-            m_acc = re.match(r'\\(hat|bar|overline)\{', text[i:])
-            if m_acc:
-                acc_type = m_acc.group(1)
-                p = i + len(m_acc.group(0)) - 1
-                arg, p2 = cls._extract_braced_arg(text, p)
-                if arg is not None:
-                    chr_val = "^" if acc_type == "hat" else "¯"
-                    arg_omml = cls._convert_latex_to_omml_body_native(arg)
-                    acc_elem = f'<m:acc><m:accPr><m:chr m:val="{chr_val}"/></m:accPr><m:e>{arg_omml}</m:e></m:acc>'
-                    # Check if followed by subscript e.g. \hat{p}_1 or \hat{p}_{1}
-                    if p2 < n and text[p2] == '_':
-                        p3 = p2 + 1
-                        if p3 < n and text[p3] == '{':
-                            sub_arg, p4 = cls._extract_braced_arg(text, p3)
-                        elif p3 < n:
-                            sub_arg, p4 = text[p3], p3 + 1
-                        else:
-                            sub_arg, p4 = "", p3
-                        sub_omml = cls._convert_latex_to_omml_body_native(sub_arg or "")
-                        parts.append(f'<m:sSub><m:e>{acc_elem}</m:e><m:sub>{sub_omml}</m:sub></m:sSub>')
-                        i = p4
-                        continue
-                    else:
-                        parts.append(acc_elem)
-                        i = p2
-                        continue
-
-            # Subscript check e.g. n_1 or n_{1}
-            m_sub = re.match(r'([a-zA-Z0-9])_(\{([^{}]+)\}|([a-zA-Z0-9]))', text[i:])
-            if m_sub:
-                base = m_sub.group(1)
-                sub_val = m_sub.group(3) or m_sub.group(4)
-                parts.append(f'<m:sSub><m:e><m:r><m:t>{base}</m:t></m:r></m:e><m:sub><m:r><m:t>{sub_val}</m:t></m:r></m:sub></m:sSub>')
-                i += len(m_sub.group(0))
-                continue
-
-            # Superscript check e.g. z^2 or z^{2}
-            m_sup = re.match(r'([a-zA-Z0-9])\^(\{([^{}]+)\}|([a-zA-Z0-9]))', text[i:])
-            if m_sup:
-                base = m_sup.group(1)
-                sup_val = m_sup.group(3) or m_sup.group(4)
-                parts.append(f'<m:sSup><m:e><m:r><m:t>{base}</m:t></m:r></m:e><m:sup><m:r><m:t>{sup_val}</m:t></m:r></m:sup></m:sSup>')
-                i += len(m_sup.group(0))
-                continue
-
-            # Greek / symbol command e.g. \alpha, \pm
-            m_cmd = re.match(r'\\[a-zA-Z]+', text[i:])
-            if m_cmd:
-                cmd = m_cmd.group(0)
-                uni = cls.LATEX_TO_UNICODE.get(cmd, cmd)
-                parts.append(f'<m:r><m:t>{uni}</m:t></m:r>')
-                i += len(cmd)
-                continue
-
-            # Plain character
-            char = text[i]
-            if char in ('&', '<', '>'):
-                esc = '&amp;' if char == '&' else ('&lt;' if char == '<' else '&gt;')
-                parts.append(f'<m:r><m:t>{esc}</m:t></m:r>')
-            elif char == '-':
-                parts.append('<m:r><m:t>−</m:t></m:r>')
-            elif not char.isspace():
-                parts.append(f'<m:r><m:t>{char}</m:t></m:r>')
-            i += 1
+            if sub_omml is not None and sup_omml is not None:
+                parts.append(f'<m:sSubSup><m:e>{atom_omml}</m:e><m:sub>{sub_omml}</m:sub><m:sup>{sup_omml}</m:sup></m:sSubSup>')
+                i = p
+            elif sub_omml is not None:
+                parts.append(f'<m:sSub><m:e>{atom_omml}</m:e><m:sub>{sub_omml}</m:sub></m:sSub>')
+                i = p
+            elif sup_omml is not None:
+                parts.append(f'<m:sSup><m:e>{atom_omml}</m:e><m:sup>{sup_omml}</m:sup></m:sSup>')
+                i = p
+            else:
+                parts.append(atom_omml)
+                i = next_i
 
         return "".join(parts)
 
@@ -409,11 +524,41 @@ class NativeOmmlMathEngine:
                 return f'<m:sSub><m:e>{base}</m:e><m:sub>{sub}</m:sub></m:sSub>'
             return "".join(cls._elem_to_omml(c) for c in children)
 
+        elif tag == 'msubsup':
+            children = list(elem)
+            if len(children) >= 3:
+                base_txt = (children[0].text or "").strip()
+                sub = cls._elem_to_omml(children[1])
+                sup = cls._elem_to_omml(children[2])
+                if base_txt in ('∑', '∏', '∫'):
+                    return f'<m:nary><m:naryPr><m:chr m:val="{base_txt}"/></m:naryPr><m:sub>{sub}</m:sub><m:sup>{sup}</m:sup><m:e/></m:nary>'
+                base = cls._elem_to_omml(children[0])
+                return f'<m:sSubSup><m:e>{base}</m:e><m:sub>{sub}</m:sub><m:sup>{sup}</m:sup></m:sSubSup>'
+            return "".join(cls._elem_to_omml(c) for c in children)
+
+        elif tag == 'munderover':
+            children = list(elem)
+            if len(children) >= 3:
+                base = cls._elem_to_omml(children[0])
+                low = cls._elem_to_omml(children[1])
+                upp = cls._elem_to_omml(children[2])
+                return f'<m:limUpp><m:e><m:limLow><m:e>{base}</m:e><m:lim>{low}</m:lim></m:limLow></m:e><m:lim>{upp}</m:lim></m:limUpp>'
+            return "".join(cls._elem_to_omml(c) for c in children)
+
+        elif tag == 'munder':
+            children = list(elem)
+            if len(children) >= 2:
+                base = cls._elem_to_omml(children[0])
+                low = cls._elem_to_omml(children[1])
+                return f'<m:limLow><m:e>{base}</m:e><m:lim>{low}</m:lim></m:limLow>'
+            return "".join(cls._elem_to_omml(c) for c in children)
+
         elif tag == 'mover':
             children = list(elem)
             if len(children) >= 2:
                 base = cls._elem_to_omml(children[0])
-                accent = children[1].text or "^"
+                raw_acc = (children[1].text or "^").strip()
+                accent = "¯" if raw_acc in ("¯", "_", "macron") else raw_acc
                 return f'<m:acc><m:accPr><m:chr m:val="{accent}"/></m:accPr><m:e>{base}</m:e></m:acc>'
             return "".join(cls._elem_to_omml(c) for c in children)
 
@@ -443,10 +588,10 @@ class NativeOmmlMathEngine:
             return " " + cls.convert_latex_to_unicode(m.group(0)) + " "
         text = re.sub(r'\$\$([^$]+)\$\$|\\\[([\s\S]+?)\\\]', _repl_disp, text)
 
-        # Inline math: $...$ or \(...\)
+        # Inline math ($...$ or \(...\)), protecting currency ($2.15, $100)
         def _repl_inline(m):
             return cls.convert_latex_to_unicode(m.group(0))
-        text = re.sub(r'\$([^$\n]+)\$|\\\(([\s\S]+?)\\\)', _repl_inline, text)
+        text = re.sub(r'(?<!\\)\$(?!\d+(?:[.,]\d+)?(?:\s|$|[,.]))([^$\n]+?)\$|\\\(([\s\S]+?)\\\)', _repl_inline, text)
 
         return text
 

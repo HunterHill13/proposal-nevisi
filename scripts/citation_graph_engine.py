@@ -255,6 +255,8 @@ class CitationGraphEngine:
         src = source_id.strip()
         tgt = target_id.strip()
 
+        if src == tgt:
+            return
         if src not in self.nodes or tgt not in self.nodes:
             return
 
@@ -300,13 +302,15 @@ class CitationGraphEngine:
 
             # 2. Forward Chaining (Citations)
             if not self.offline_mode:
-                url = f"{self.OPENALEX_WORKS_URL}?filter=cites:{seed_id}&sort=cited_by_count:desc&per-page={max_cites_per_seed}&mailto={self.polite_email}"
-                data = self._fetch_url_json(url)
-                if data and "results" in data:
-                    for res in data["results"]:
-                        parent_id = self._ingest_openalex_work(res, is_seed=False)
-                        self.add_citation_edge(parent_id, seed_id, "CITES")
-                        added_cites += 1
+                oa_seed = str(self.nodes.get(seed_id, {}).get("openalex_id") or seed_id).strip()
+                if oa_seed.upper().startswith("W"):
+                    url = f"{self.OPENALEX_WORKS_URL}?filter=cites:{oa_seed}&sort=cited_by_count:desc&per-page={max_cites_per_seed}&mailto={self.polite_email}"
+                    data = self._fetch_url_json(url)
+                    if data and "results" in data:
+                        for res in data["results"]:
+                            parent_id = self._ingest_openalex_work(res, is_seed=False)
+                            self.add_citation_edge(parent_id, seed_id, "CITES")
+                            added_cites += 1
 
         return {"added_references": added_refs, "added_citations": added_cites}
 
@@ -578,7 +582,7 @@ class CitationGraphEngine:
         density = (len(self.edges) / (len(self.nodes) * (len(self.nodes) - 1))) if len(self.nodes) > 1 else 0.0
 
         return {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$schema": "http://json-schema.org/draft-07/schema#",
             "metadata": {
                 "topic_query": self.topic_query,
                 "generation_timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -857,7 +861,29 @@ class CitationGraphEngine:
   <script>
     const elements = {cy_json_str};
 
-    const cy = cytoscape({{
+    function escapeHtml(str) {{
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }}
+
+    if (typeof window.cytoscape === 'undefined') {{
+      const cyEl = document.getElementById('cy');
+      const nodes = elements.filter(el => el.data && !el.data.source);
+      const svgNodes = nodes.slice(0, 24).map((n, idx) => {{
+        const col = idx % 6;
+        const row = Math.floor(idx / 6);
+        const cx = 90 + col * 140;
+        const cyPos = 70 + row * 110;
+        return `<g><circle cx="${{cx}}" cy="${{cyPos}}" r="22" fill="${{escapeHtml(n.data.bg_color || '#3b82f6')}}" stroke="#1e293b" stroke-width="2"/><text x="${{cx}}" y="${{cyPos + 36}}" font-size="11" text-anchor="middle" fill="#1e293b">${{escapeHtml(n.data.label || n.data.id)}}</text></g>`;
+      }}).join('');
+      cyEl.innerHTML = `<div style="padding:16px;"><p style="color:#475569;font-size:0.9rem;margin-bottom:8px;">Offline Fallback Network View (${{nodes.length}} nodes)</p><svg width="920" height="500" viewBox="0 0 920 500" xmlns="http://www.w3.org/2000/svg">${{svgNodes}}</svg></div>`;
+    }}
+
+    const cy = typeof window.cytoscape !== 'undefined' ? cytoscape({{
       container: document.getElementById('cy'),
       elements: elements,
       style: [
@@ -922,42 +948,45 @@ class CitationGraphEngine:
         edgeElasticity: 100,
         nodeRepulsion: 4500
       }}
-    }});
+    }}) : null;
 
     // Inspector Click Handler
+    if (cy) {{
     cy.on('tap', 'node', function(evt) {{
       const d = evt.target.data();
       const sidebar = document.getElementById('inspector-content');
 
-      let doiHtml = d.doi ? `<p><strong>DOI:</strong> <a href="https://doi.org/${{d.doi}}" target="_blank" style="color:#2563eb;">${{d.doi}}</a></p>` : '';
-      let pmidHtml = d.pmid ? `<p><strong>PMID:</strong> <a href="https://pubmed.ncbi.nlm.nih.gov/${{d.pmid}}/" target="_blank" style="color:#2563eb;">${{d.pmid}}</a></p>` : '';
+      let doiHtml = d.doi ? `<p><strong>DOI:</strong> <a href="https://doi.org/${{encodeURIComponent(d.doi)}}" target="_blank" style="color:#2563eb;">${{escapeHtml(d.doi)}}</a></p>` : '';
+      let pmidHtml = d.pmid ? `<p><strong>PMID:</strong> <a href="https://pubmed.ncbi.nlm.nih.gov/${{encodeURIComponent(d.pmid)}}/" target="_blank" style="color:#2563eb;">${{escapeHtml(d.pmid)}}</a></p>` : '';
 
       sidebar.innerHTML = `
-        <div class="panel-card" style="border-left: 4px solid ${{d.bg_color}};">
-          <h3 style="font-size:1.05rem; line-height:1.4;">${{d.full_title}}</h3>
-          <p style="margin-top:6px;"><strong>Authors:</strong> ${{d.authors}}</p>
-          <p><strong>Journal:</strong> ${{d.journal}} (${{d.year}})</p>
+        <div class="panel-card" style="border-left: 4px solid ${{escapeHtml(d.bg_color)}};">
+          <h3 style="font-size:1.05rem; line-height:1.4;">${{escapeHtml(d.full_title)}}</h3>
+          <p style="margin-top:6px;"><strong>Authors:</strong> ${{escapeHtml(d.authors)}}</p>
+          <p><strong>Journal:</strong> ${{escapeHtml(d.journal)}} (${{escapeHtml(d.year)}})</p>
           ${{doiHtml}}
           ${{pmidHtml}}
         </div>
         <div class="panel-card">
           <h3>Network Centrality Metrics</h3>
           <div class="metric-grid">
-            <div class="metric-pill">PPR Score: <strong>${{d.ppr}}</strong></div>
-            <div class="metric-pill">Citations: <strong>${{d.citation_count}}</strong></div>
-            <div class="metric-pill">HITS Auth: <strong>${{d.auth}}</strong></div>
-            <div class="metric-pill">HITS Hub: <strong>${{d.hub}}</strong></div>
+            <div class="metric-pill">PPR Score: <strong>${{escapeHtml(d.ppr)}}</strong></div>
+            <div class="metric-pill">Citations: <strong>${{escapeHtml(d.citation_count)}}</strong></div>
+            <div class="metric-pill">HITS Auth: <strong>${{escapeHtml(d.auth)}}</strong></div>
+            <div class="metric-pill">HITS Hub: <strong>${{escapeHtml(d.hub)}}</strong></div>
           </div>
         </div>
         <div class="panel-card">
           <h3>Verified Abstract</h3>
-          <p style="font-size:0.82rem; line-height:1.5; max-height:260px; overflow-y:auto;">${{d.abstract}}</p>
+          <p style="font-size:0.82rem; line-height:1.5; max-height:260px; overflow-y:auto;">${{escapeHtml(d.abstract)}}</p>
         </div>
       `;
     }});
+    }}
 
     // Search filter
     document.getElementById('search-input').addEventListener('input', function(e) {{
+      if (!cy) return;
       const term = e.target.value.toLowerCase().trim();
       cy.nodes().removeClass('highlighted');
       if (term.length > 1) {{

@@ -330,7 +330,8 @@ class BiologicalMechanismAdversarialVerifier:
         # Determine if model context is oncology/cancer/transformed
         mt = str(model_type or "cancer_in_vitro").lower()
         is_normal_tissue = any(w in mt for w in ["normal", "healthy", "non-malignant", "سالم", "بافت نرمال", "cytoprotection"])
-        is_cancer_context = not is_normal_tissue
+        malignancy_markers = ["cancer", "tumor", "tumour", "carcinoma", "malignant", "leukemia", "melanoma", "sarcoma", "glioma", "سرطان", "تومور", "بدخیم"]
+        is_cancer_context = (not is_normal_tissue) and (any(k in mt for k in malignancy_markers) or any(k in claim_lower for k in malignancy_markers))
 
         if is_cancer_context:
             asserts_ros_reduction = has_antioxidant or any(
@@ -554,12 +555,12 @@ class BiologicalMechanismAdversarialVerifier:
         edges: List[MechanisticEdge] = []
         unsupported: List[MechanisticEdge] = []
 
-        # Edge 1: Agent -> Target
+        # Edge 1: Agent -> Target (require agent co-occurrence with target)
         e1_supported = False
         e1_cit = None
         for r in records:
             txt = (str(r.get("title", "")) + " " + str(r.get("abstract", ""))).lower()
-            if target.lower() in txt:
+            if agent.lower() in txt and target.lower() in txt:
                 e1_supported = True
                 e1_cit = r.get("source_id") or r.get("pmid")
                 break
@@ -597,7 +598,10 @@ class BiologicalMechanismAdversarialVerifier:
             e3_cit = None
             for r in records:
                 txt = (str(r.get("title", "")) + " " + str(r.get("abstract", ""))).lower()
-                if (cellular_process.lower() in txt or target.lower() in txt) and any(w in txt for w in ["virus", "viral", "replication", "titer", "oncoly"]):
+                if (cellular_process.lower() in txt or target.lower() in txt) and (
+                    interaction.lower() in txt
+                    or any(w in txt for w in ["synerg", "combin", "interaction", "potentiate", "sensitize", "virus", "viral", "replication", "titer", "oncoly"])
+                ):
                     e3_supported = True
                     e3_cit = r.get("source_id") or r.get("pmid")
                     break

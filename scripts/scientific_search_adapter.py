@@ -133,7 +133,7 @@ class FixtureSearchBackend(BaseScientificSearchBackend):
                 r for r in self.records
                 if any(t in f"{r.get('title','')} {r.get('abstract','')} {r.get('doi','')} {r.get('pmid','')}".lower() for t in q_terms)
             ]
-            res_list = matched[:max_results] if matched else self.records[:max_results]
+            res_list = matched[:max_results] if matched else []
         return {
             "database": self.backend_name,
             "query": query,
@@ -267,12 +267,13 @@ class ScientificSearchAdapter:
         return self._registered_backends.get(name)
 
     def _rate_limit(self, db_key: str):
-        """Enforces cooperative rate-limiting per source API."""
+        """Enforces cooperative rate-limiting per source API (<= 3 req/s)."""
         now = time.time()
+        delay = max(float(getattr(self, "request_delay", 0.34)), 0.34)
         last = self.last_request_time.get(db_key, 0.0)
         elapsed = now - last
-        if elapsed < self.request_delay:
-            time.sleep(self.request_delay - elapsed)
+        if elapsed < delay:
+            time.sleep(delay - elapsed)
         self.last_request_time[db_key] = time.time()
 
     def _http_get_json(self, url: str, headers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
@@ -527,11 +528,13 @@ class ScientificSearchAdapter:
         }
 
     def query_europe_pmc(self, query: str, max_results: int = 50, mode: str = "offline") -> Dict[str, Any]:
-        """Queries Europe PMC REST API."""
+        """Queries Europe PMC REST API with automatic PubMed-to-EuropePMC tag translation."""
+        translated_query = re.sub(r'"([^"]+)"\s*\[MeSH Terms\]', r'(MESH:"\1" OR KW:"\1")', query or "", flags=re.IGNORECASE)
+        translated_query = re.sub(r'"([^"]+)"\s*\[Title/Abstract\]', r'(TITLE:"\1" OR ABS:"\1")', translated_query, flags=re.IGNORECASE)
         if mode != "online":
             return {
                 "database": "Europe PMC",
-                "query": query,
+                "query": translated_query,
                 "status": "NOT_EXECUTED" if mode == "offline" else "RECORDED_FIXTURE",
                 "results_count": 0,
                 "records": []
@@ -539,7 +542,7 @@ class ScientificSearchAdapter:
 
         self._rate_limit("europe_pmc")
         params = {
-            "query": query,
+            "query": translated_query,
             "format": "json",
             "pageSize": str(max_results),
             "resultType": "core"
@@ -2277,11 +2280,13 @@ class LiveReferenceVerificationGate:
         polite_email: Optional[str] = None,
         adapter: Optional["ScientificSearchAdapter"] = None
     ):
+        self._is_default_cache = (cache_dir is None)
         self.cache_dir = cache_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".cache")
-        try:
-            os.makedirs(self.cache_dir, exist_ok=True)
-        except Exception:
-            self.cache_dir = os.path.dirname(os.path.abspath(__file__))
+        if not self._is_default_cache:
+            try:
+                os.makedirs(self.cache_dir, exist_ok=True)
+            except Exception:
+                self.cache_dir = os.path.dirname(os.path.abspath(__file__))
         self.cache_file = os.path.join(self.cache_dir, self.CACHE_FILE_NAME)
         self.timeout = timeout
         self.ncbi_api_key = ncbi_api_key or os.environ.get("NCBI_API_KEY")
@@ -2338,15 +2343,20 @@ class LiveReferenceVerificationGate:
 
         cache_key = f"pmid:{pmid}" if pmid else (f"doi:{doi}" if doi else f"title:{asserted_title.lower()}")
 
-        # Check Cache
+        # Check Cache (never trust VERIFIED_FIXTURE records during online/auto verification)
         if cache_key in self._cache and mode != "online_force":
             cached = self._cache[cache_key]
-            if asserted_title and cached.get("verified_title"):
-                sim = self._calculate_title_similarity(asserted_title, cached["verified_title"])
-                if sim >= 0.60:
-                    return {**cached, "from_cache": True, "title_similarity": round(sim, 3)}
-            else:
-                return {**cached, "from_cache": True}
+            is_fixture_cache = (
+                cached.get("status") == "VERIFIED_FIXTURE"
+                or cached.get("verification_source") == "FIXTURE_RECORD"
+            )
+            if not (mode in ("online", "auto") and is_fixture_cache):
+                if asserted_title and cached.get("verified_title"):
+                    sim = self._calculate_title_similarity(asserted_title, cached["verified_title"])
+                    if sim >= 0.60:
+                        return {**cached, "from_cache": True, "title_similarity": round(sim, 3)}
+                elif not is_fixture_cache and len(asserted_title) >= 10:
+                    return {**cached, "from_cache": True}
 
         # If fixture mode or mock record provided in fixture/cached test modes
         if mode == "fixture" or (mode == "cached" and ref.get("mock_verified") is True):
@@ -2367,7 +2377,8 @@ class LiveReferenceVerificationGate:
                 "canonical_pmid": pmid
             }
             self._cache[cache_key] = result
-            self._save_cache()
+            if not self._is_default_cache:
+                self._save_cache()
             return result
 
         if mode == "cached":
@@ -2376,6 +2387,15 @@ class LiveReferenceVerificationGate:
                 "status": "UNVERIFIED_NOT_IN_CACHE",
                 "cache_key": cache_key,
                 "reason": "Reference not present in persistent verification cache."
+            }
+
+        # Reject dummy placeholder DOIs (10.1000/*..10.9999/*) in online/auto verification
+        if doi and re.match(r'^10\.(?:1000|9999)/', doi):
+            return {
+                "is_verified": False,
+                "status": "FABRICATED_OR_DUMMY_DOI",
+                "cache_key": cache_key,
+                "reason": f"Dummy placeholder DOI '{doi}' is forbidden in online verification."
             }
 
         # Online Verification against authentic endpoints (PubMed E-utilities / Crossref)
@@ -2412,7 +2432,7 @@ class LiveReferenceVerificationGate:
 
         # 2. Try Crossref if DOI exists and not yet resolved
         if not resolved_title and doi:
-            cross_url = f"https://api.crossref.org/works/{urllib.parse.quote(doi)}"
+            cross_url = f"https://api.crossref.org/works/{urllib.parse.quote(doi, safe='')}"
             cross_res = self.adapter._http_get_json(cross_url)
             if cross_res and "message" in cross_res:
                 msg = cross_res["message"]
@@ -2450,9 +2470,9 @@ class LiveReferenceVerificationGate:
                 "reason": f"Could not resolve identifier (PMID: '{pmid}', DOI: '{doi}') in authentic academic repositories (PubMed / Crossref)."
             }
 
-        # Validate Title Similarity
+        # Validate Title Similarity (require asserted title >= 10 chars and non-empty authors)
         sim = self._calculate_title_similarity(asserted_title, resolved_title)
-        if sim >= 0.65 or not asserted_title:
+        if asserted_title and len(asserted_title) >= 10 and sim >= 0.65 and verified_authors:
             result = {
                 "is_verified": True,
                 "status": "VERIFIED_ONLINE",
@@ -2591,11 +2611,13 @@ class FullTextRetrievalEngine:
         cache_dir: Optional[str] = None,
         adapter: Optional[ScientificSearchAdapter] = None
     ):
+        self._is_default_cache = (cache_dir is None)
         self.cache_dir = cache_dir or self.DEFAULT_CACHE_DIR
-        try:
-            os.makedirs(self.cache_dir, exist_ok=True)
-        except Exception:
-            self.cache_dir = os.path.dirname(os.path.abspath(__file__))
+        if not self._is_default_cache:
+            try:
+                os.makedirs(self.cache_dir, exist_ok=True)
+            except Exception:
+                self.cache_dir = os.path.dirname(os.path.abspath(__file__))
         self.adapter = adapter or ScientificSearchAdapter()
 
     @staticmethod
@@ -2609,8 +2631,11 @@ class FullTextRetrievalEngine:
     def clean_jats_xml(cls, xml_content: str) -> str:
         """Parses JATS XML and extracts clean structured narrative text with markdown headings.
         Preserves all text across inline elements (italic, bold, sub, sup, xref, ext-link).
+        Rejects DOCTYPE/ENTITY payloads to prevent XML entity expansion.
         """
         if not xml_content or not isinstance(xml_content, str):
+            return ""
+        if "<!DOCTYPE" in xml_content.upper() or "<!ENTITY" in xml_content.upper():
             return ""
         try:
             root = ET.fromstring(xml_content)
@@ -2724,13 +2749,32 @@ class FullTextRetrievalEngine:
             except Exception:
                 pass
 
-        # 2. Try XML endpoint fallback
+        # 2. Try XML endpoint fallback (BioC <passage><text> parser with DOCTYPE guard)
         url = f"https://www.ncbi.nlm.nih.gov/research/bionlp/RESTful/pmcoa.cgi/BioC_xml/{urllib.parse.quote(clean_pmcid)}/unicode"
         res = self.adapter._http_get_text(url)
         if "_error" in res:
             return None
         text_xml = res.get("text", "")
-        if "<collection" in text_xml or "<passage" in text_xml:
+        if ("<collection" in text_xml or "<passage" in text_xml) and "<!DOCTYPE" not in text_xml.upper() and "<!ENTITY" not in text_xml.upper():
+            try:
+                bioc_root = ET.fromstring(text_xml)
+                bioc_passages = []
+                for p_elem in bioc_root.findall(".//passage"):
+                    t_elem = p_elem.find("text")
+                    txt = "".join(t_elem.itertext()).strip() if t_elem is not None else ""
+                    if txt and len(txt) >= 20:
+                        sec_type = ""
+                        for inf in p_elem.findall("infon"):
+                            if inf.get("key") == "section_type":
+                                sec_type = (inf.text or "").strip()
+                                break
+                        bioc_passages.append(f"## {sec_type}\n{txt}" if sec_type else txt)
+                if bioc_passages:
+                    combined_bioc = "\n\n".join(bioc_passages)
+                    if len(combined_bioc) >= 800:
+                        return combined_bioc
+            except Exception:
+                pass
             cleaned = self.clean_jats_xml(text_xml)
             if len(cleaned) >= 800:
                 return cleaned
@@ -2811,9 +2855,10 @@ class FullTextRetrievalEngine:
             sentences = [text[:300].strip()]
 
         key_terms = [k.lower() for k in (keywords or [
-            "inhibit", "apoptosis", "viability", "ic50", "synerg",
-            "expression", "dose", "concentration", "pathway", "mechanism",
-            "significant", "survival", "caspase", "ros", "cytotoxic"
+            "significant", "result", "method", "outcome", "efficacy",
+            "sensitivity", "specificity", "prevalence", "odds ratio",
+            "hazard ratio", "confidence interval", "p <", "usability",
+            "pathway", "mortality", "survival"
         ])]
 
         scored = []
@@ -2861,8 +2906,10 @@ class FullTextRetrievalEngine:
             fulltext = record.get("full_text") or record.get("fixture_fulltext")
             source_channel = "RECORD_PROVIDED_FULLTEXT"
 
+        allow_disk_cache = not (mode in ("offline", "fixture", "mock") and self._is_default_cache)
+
         # 2. Check local persistent disk cache
-        if not fulltext and os.path.exists(cache_path):
+        if not fulltext and allow_disk_cache and os.path.exists(cache_path):
             try:
                 with open(cache_path, "r", encoding="utf-8") as f:
                     fulltext = f.read()
@@ -2901,8 +2948,9 @@ class FullTextRetrievalEngine:
                     updated["open_access_url"] = oa_url
 
             # Cache retrieved full text if substantive
-            if fulltext and len(fulltext) >= 800:
+            if fulltext and len(fulltext) >= 800 and allow_disk_cache:
                 try:
+                    os.makedirs(self.cache_dir, exist_ok=True)
                     with open(cache_path, "w", encoding="utf-8") as f:
                         f.write(fulltext)
                 except Exception:
@@ -2921,9 +2969,11 @@ class FullTextRetrievalEngine:
             updated["fulltext_source"] = "ABSTRACT_ONLY"
             abstract_text = str(record.get("abstract") or "")
             updated["grounding_passages"] = [abstract_text[:300]] if abstract_text else []
-            if not updated.get("abstract_only_justification"):
+            title_lower = str(record.get("title") or "").lower()
+            is_landmark = any(k in title_lower for k in ("landmark", "guideline", "foundational", "prisma", "consort", "strobe", "quadas", "arrive", "cochran"))
+            if not updated.get("abstract_only_justification") and (mode == "fixture" or is_landmark):
                 updated["abstract_only_justification"] = (
-                    f"Substantive reference indexed in {record.get('database', 'authoritative biomedical database')}; "
+                    f"Substantive landmark/fixture reference indexed in {record.get('database', 'authoritative biomedical database')}; "
                     f"open-access full text is closed or unindexed; abstract verified for study background."
                 )
 

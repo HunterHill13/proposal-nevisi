@@ -19,8 +19,6 @@ import sys
 import shutil
 from typing import Dict, List, Any
 
-sys.stdout.reconfigure(encoding='utf-8')
-
 STANDARD_DIRECTORIES = [
     "proposal",
     "references",
@@ -33,8 +31,8 @@ STANDARD_DIRECTORIES = [
 
 FILE_ROUTING_MAP: Dict[str, List[str]] = {
     "proposal": [
-        "MEDICAL_PROPOSAL_LUPEOL_NDV.docx",
-        "MEDICAL_PROPOSAL_LUPEOL_NDV.md",
+        "proposal.docx",
+        "proposal.md",
         "DOCUMENT_STYLE_GUIDE.md"
     ],
     "references": [

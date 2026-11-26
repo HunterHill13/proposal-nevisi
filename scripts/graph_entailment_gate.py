@@ -112,14 +112,14 @@ class GraphEntailmentGate:
         verified_citations = []
 
         for pmid in pmid_matches:
-            if self.known_pmids and pmid not in self.known_pmids:
+            if pmid not in self.known_pmids:
                 invalid_citations.append(f"PMID:{pmid}")
             else:
                 verified_citations.append(f"PMID:{pmid}")
 
         for doi in doi_matches:
             clean_doi = doi.strip().rstrip(".,;)").lower()
-            if self.known_dois and clean_doi not in self.known_dois:
+            if clean_doi not in self.known_dois:
                 invalid_citations.append(f"DOI:{clean_doi}")
             else:
                 verified_citations.append(f"DOI:{clean_doi}")
@@ -176,8 +176,8 @@ class GraphEntailmentGate:
             if res["status"] == "REJECT":
                 rejected.append(res)
 
-        all_passed = len(rejected) == 0
         overall_density = sum(a.get("density_score", 0.5) for a in audited) / max(1, len(audited))
+        all_passed = (len(rejected) == 0) and (not audited or overall_density >= self.min_density)
 
         return {
             "section_name": section_name,
@@ -213,7 +213,7 @@ class GraphEntailmentGate:
                 "total_rejected": total_rejected,
                 "total_fluff_detected": total_fluff,
                 "overall_pass_rate": round((total_audited - total_rejected) / max(1, total_audited), 4),
-                "all_sections_passed": total_rejected == 0
+                "all_sections_passed": (total_rejected == 0) and all(sr.get("all_passed", False) for sr in section_results.values())
             },
             "sections": section_results
         }

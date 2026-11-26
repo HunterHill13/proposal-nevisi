@@ -249,9 +249,12 @@ class EpistemicRigorAuditor:
         findings = []
 
         if not contradictions:
-            # Advisory deduction if zero contradictions or conflicting studies searched
-            score -= 10.0
-            findings.append("Notice: No contradictory literature documented; ensure negative or conflicting studies were surveyed.")
+            if data.get("negative_findings_caveat") or data.get("negative_search_strategy"):
+                findings.append("Zero contradictory studies retrieved; honest negative-findings caveat and search strategy documented.")
+            else:
+                # Advisory deduction if zero contradictions and no negative search caveat documented
+                score -= 10.0
+                findings.append("Notice: No contradictory literature documented; ensure negative or conflicting studies were surveyed.")
         else:
             unresolved = [c for c in contradictions if not c.get("resolution_rationale", "").strip()]
             if unresolved:
@@ -286,9 +289,9 @@ class EpistemicRigorAuditor:
                     unauthenticated.append(f"Cell line '{ent.get('name')}' missing STR authentication or catalog ID.")
                 # If chemical compound, purity should be declared
                 elif "compound" in ent_type or "drug" in ent_type:
-                    purity = ent.get("purity", "")
+                    purity = str(ent.get("purity", "") or "").strip()
                     if not purity or purity == "NOT_REPORTED":
-                        findings.append(f"Chemical entity '{ent.get('name')}' missing >=95% purity verification.")
+                        unauthenticated.append(f"Chemical entity '{ent.get('name')}' missing >=95% purity verification.")
 
             if unauthenticated:
                 score -= len(unauthenticated) * 15.0

@@ -128,7 +128,9 @@ class MultiDimensionalQAGate:
         all_passed = all(dim["status"] in ["PASS", "AUTONOMOUS_APPROVED"] for dim in results.values())
 
         return {
-            "COMPOSITE_QA_GATE": "PASS" if all_passed else ("REVIEW_REQUIRED" if any(dim["status"] in ["REVIEW_REQUIRED", "HUMAN_REVIEW_REQUIRED"] for dim in results.values()) else "FAIL"),
+            "COMPOSITE_QA_GATE": "PASS" if all_passed else (
+                "FAIL" if any(dim["status"] == "FAIL" for dim in results.values()) else "REVIEW_REQUIRED"
+            ),
             "passed_dimensions": sum(1 for dim in results.values() if dim["status"] in ["PASS", "AUTONOMOUS_APPROVED"]),
             "total_dimensions": len(results),
             "dimensions": results
@@ -197,13 +199,15 @@ class MultiDimensionalQAGate:
 
         # 5. Output Gate
         out_pass = (
-            output_artifacts.get("sections_count", 0) == 14
-            and output_artifacts.get("section_13_subsections_count", 0) == 14
+            (
+                output_artifacts.get("sections_count", 0) == 28
+                or (output_artifacts.get("sections_count", 0) == 14 and output_artifacts.get("section_13_subsections_count", 0) == 14)
+            )
             and output_artifacts.get("has_rtl_typography", True)
         )
         gates["GATE_5_OUTPUT"] = {
             "status": "PASS" if out_pass else "FAIL",
-            "details": "Complete 14 institutional sections, all 14 Section-13 sub-components, Dubai font & RTL XML verified."
+            "details": "Complete canonical sections (28 or 14+14), Dubai font & RTL XML verified."
         }
 
         all_released = all(g["status"] == "PASS" for g in gates.values())

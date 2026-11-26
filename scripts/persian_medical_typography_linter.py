@@ -121,6 +121,10 @@ class PersianMedicalTypographyLinter:
             protected_tokens.append(match.group(0))
             return f"__TYPO_PROT_{idx}__"
 
+        # Protect headings, table rows, and code fences before prose linting
+        current_text = re.sub(r'(?m)^#{1,4}\s+[^\n]+$', _protect, current_text)
+        current_text = re.sub(r'(?m)^\|[^\n]+\|$', _protect, current_text)
+        current_text = re.sub(r'```[\s\S]*?```', _protect, current_text)
         # Protect bibliography reference lines e.g. [1] Author A... or 1. Author A...
         current_text = re.sub(r'(?m)^(?:\[\d+\]|\d+\.)\s+[A-Za-z][^\n]+$', _protect, current_text)
         # Protect inline code blocks `...`
@@ -130,12 +134,25 @@ class PersianMedicalTypographyLinter:
         current_text = re.sub(r'\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)', _protect, current_text)
         # Protect URLs & DOIs
         current_text = re.sub(r'https?://[^\s]+|10\.\d{4,9}/[-._;()/:A-Za-z0-9]+', _protect, current_text)
+        # Protect English standards (CONSORT 2010), numeric units (12.5 uM), and equations (p = 0.05)
+        current_text = re.sub(r'\b(?:CONSORT|PRISMA|STROBE|QUADAS|ARRIVE|SYRCLE|SPIRIT|STARD|GRADE)\s*[-–]?\s*\d{0,4}\b', _protect, current_text, flags=re.IGNORECASE)
+        current_text = re.sub(r'\b\d+(?:\.\d+)?\s*(?:uM|µM|nM|mM|mg/kg|mg/ml|μg/mL|ng/mL|%|Gy|Hz)\b', _protect, current_text, flags=re.IGNORECASE)
+        current_text = re.sub(r'\b[pznr]\s*[=<>≤≥]\s*\d+(?:\.\d+)?', _protect, current_text, flags=re.IGNORECASE)
         # Protect Citation brackets e.g. [1], [2, 3], [1-4]
         current_text = re.sub(r'\[\d+(?:[\s,\-–]+\d+)*\]', _protect, current_text)
         # Protect PMIDs
         current_text = re.sub(r'PMID:\s*\d+', _protect, current_text)
         # Protect English text and mathematical notation inside parentheses e.g. (Apoptosis), (p < 0.05), (CI = 0.45)
         current_text = re.sub(r'\([A-Za-z0-9_\-\s,\./%α-ωΑ-Ω→⇌⇄<>=\+\^±]+\)', _protect, current_text)
+
+        # Snapshot/restore seen_medical_terms so lint() is stateless across independent calls
+        prior_seen = set(self.seen_medical_terms)
+        try:
+            return self._lint_body(text, current_text, protected_tokens, transform_count, rule_logs)
+        finally:
+            self.seen_medical_terms = prior_seen
+
+    def _lint_body(self, text: str, current_text: str, protected_tokens: List[str], transform_count: int, rule_logs: List[Dict[str, Any]]) -> LintResult:
 
         # 2. Apply ZWNJ Rules
         zwnj_rules = self.config.get("zwnj_rules", self.DEFAULT_RULES["zwnj_rules"])
@@ -198,9 +215,9 @@ class PersianMedicalTypographyLinter:
                 rule_logs.append({"rule": "تبدیل اعداد انگلیسی به فارسی در متن", "count": n_subs})
                 current_text = new_text
 
-        # 5. Restore Protected Tokens
-        for idx, orig in enumerate(protected_tokens):
-            current_text = current_text.replace(f"__TYPO_PROT_{idx}__", orig)
+        # 5. Restore Protected Tokens (reverse order so nested tokens resolve cleanly)
+        for idx in range(len(protected_tokens) - 1, -1, -1):
+            current_text = current_text.replace(f"__TYPO_PROT_{idx}__", protected_tokens[idx])
 
         return LintResult(
             original_text=text,

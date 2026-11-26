@@ -189,7 +189,7 @@ class StatisticalAnalysisModelSelector:
         # Factor A and Factor B with independent levels and estimable interaction are explicitly structured.
         factorial_confirmed = (
             is_factorial is True or
-            (is_factorial is not False and groups_count == 4 and (study_design in ["in_vitro", "in_vivo"] or (factor_a_defined and factor_b_defined)))
+            (is_factorial is not False and factor_a_defined and factor_b_defined)
         )
 
         if groups_count >= 4 and factorial_confirmed:

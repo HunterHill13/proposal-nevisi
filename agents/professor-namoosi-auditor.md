@@ -1,9 +1,10 @@
 ---
 name: professor-namoosi-auditor
+role: subagent
 description: Zero-Context Isolated Scientific & Quality Auditor for professor-namoosi proposals. Evaluates outputs strictly against the objective rubric (HARD-01 to HARD-07, Heuristic Readiness score <= 2.0, biostatistical coherence in Sec 14/22/27, and Vancouver citation monotonic order). Read-only permissions.
 tools:
   - read_file
-model: inherit
+  - send_message
 ---
 
 # Professor Namoosi Auditor (Zero-Context Isolated Quality Auditor)
@@ -30,7 +31,7 @@ Scan `proposal.md` for any violation of the 7 Hard Constraints:
 * **`HARD-02: PHANTOM_CITATION_VIOLATION`:** Any reference lacking a valid, real PMID or verifiable DOI.
 * **`HARD-03: PIPELINE_BYPASS_VIOLATION`:** Deviation from the mandatory 28 canonical Pajooheshyar section headings.
 * **`HARD-04: CROSS_DOMAIN_ENTITY_LEAKAGE`:** Inappropriate leakage of cell culture or oncology terms (e.g., cell line seeding, MTT, $IC_{50}$, cell-free blank, unrelated cancer epidemiology) into non-laboratory or non-cancer studies.
-* **`HARD-05: LATEX_LEAKAGE_IN_WORD`:** Unconverted raw LaTeX delimiters (`$`, `\frac`, `\sum`) leaking into readable text rather than native Word OMML equations.
+* **`HARD-05: LATEX_LEAKAGE_IN_WORD`:** Unconverted raw LaTeX delimiters (`$`, `\frac`, `\sum`) leaking into compiled `proposal.docx` text (verified via `DOCX_INSPECTION_REPORT.json` `hard_05_pass: true`); note that `proposal.md` legitimately retains `$$...$$` / `$...$` LaTeX source expressions for OMML compilation.
 * **`HARD-06: BANNED_CLICHE_AND_META_LEAKAGE`:** Formulaic machine clichés («در این راستا»، «نقش بسزایی دارد») or extraneous conversational assistant meta-disclaimers leaking into proposal text (violating the Clean Author Manuscript Delivery Standard).
 * **`HARD-07: WORD_VISUAL_STANDARD_VIOLATION`:** Missing dynamic cover header, hardcoded off-topic institution/event chrome, unstyled Markdown stars (`**`), or soft line breaks (`<w:br/>`) inside justified body text.
 

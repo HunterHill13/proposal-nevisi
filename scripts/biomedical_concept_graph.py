@@ -111,6 +111,8 @@ class BiomedicalConceptGraph:
         Creates a directed biological assertion grounded in a primary paper.
         Enforces that source and target entities exist in the concept graph.
         """
+        if source_id == target_id:
+            return {}
         rel_type = relation_type.upper()
         if rel_type not in self.RELATION_TYPES:
             rel_type = "PARTICIPATES_IN"

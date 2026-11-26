@@ -84,7 +84,13 @@
               "FULL_TEXT_VERIFIED",
               "ABSTRACT_ONLY",
               "SCREENED_INCLUDED",
-              "SCREENED_EXCLUDED"
+              "SCREENED_EXCLUDED",
+              "SUCCESS",
+              "ZERO_RESULTS",
+              "API_ERROR",
+              "OFFLINE_MODE",
+              "TIMEOUT",
+              "RATE_LIMITED"
             ]
           },
           "results_count": {

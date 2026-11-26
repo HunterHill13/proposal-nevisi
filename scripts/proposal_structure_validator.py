@@ -100,7 +100,7 @@ class ProposalStructureValidator:
 
         ref_count_valid = True
         ref_violation = None
-        if sec_28_match and ref_count > 0:
+        if sec_28_match:
             if ref_count > 25:
                 ref_count_valid = False
                 ref_violation = f"EXCEEDS_MAX_REFERENCE_CEILING_25 (Count: {ref_count}, Ceiling: 25)"

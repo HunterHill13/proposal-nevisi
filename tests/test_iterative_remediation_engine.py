@@ -40,7 +40,30 @@ class TestIterativeRemediationEngine(unittest.TestCase):
                 "population_or_model": {"primary_system": "رده سلولی بدخیم", "control_system": "سلول اپیتلیال نرمال"},
                 "primary_outcomes": [{"name": "زیست‌پذیری"}, {"name": "آپوپتوز"}]
             },
-            "studies": []
+            "studies": [
+                {
+                    "pmid": "38000001",
+                    "title": "Synergistic cytotoxicity of dual agent exposure in malignant cell line",
+                    "authors": ["Smith A", "Lee B"],
+                    "journal": "Cancer Lett",
+                    "year": 2024,
+                    "is_full_text": True,
+                    "verified": True,
+                    "is_verified": True,
+                    "farsi_synthesis_summary": "در مطالعه اسمیت و همکاران (۲۰۲۴)، تیمار ترکیبی موجب مهار معنی‌دار رشد سلولی گردید [1]."
+                },
+                {
+                    "pmid": "38000002",
+                    "title": "Apoptosis and caspase pathway modulation in experimental oncology models",
+                    "authors": ["Chen C", "Patel D"],
+                    "journal": "J Exp Clin Cancer Res",
+                    "year": 2024,
+                    "is_full_text": True,
+                    "verified": True,
+                    "is_verified": True,
+                    "farsi_synthesis_summary": "پژوهش چن و همکاران (۲۰۲۴) فعال‌سازی مسیر آپوپتوز را تایید نمود [2]."
+                }
+            ]
         }
 
     def tearDown(self):
@@ -135,7 +158,30 @@ class TestIterativeRemediationEngine(unittest.TestCase):
                 "population_or_model": {"primary_system": "رده سلولی سرطان پستان"},
                 "primary_outcomes": [{"name": "زیست‌پذیری سلولی"}, {"name": "آپوپتوز"}]
             },
-            "studies": []
+            "studies": [
+                {
+                    "pmid": "38000001",
+                    "title": "Synergistic cytotoxicity of dual agent exposure in malignant cell line",
+                    "authors": ["Smith A", "Lee B"],
+                    "journal": "Cancer Lett",
+                    "year": 2024,
+                    "is_full_text": True,
+                    "verified": True,
+                    "is_verified": True,
+                    "farsi_synthesis_summary": "در مطالعه اسمیت و همکاران (۲۰۲۴)، تیمار ترکیبی موجب مهار معنی‌دار رشد سلولی گردید [1]."
+                },
+                {
+                    "pmid": "38000002",
+                    "title": "Apoptosis and caspase pathway modulation in experimental oncology models",
+                    "authors": ["Chen C", "Patel D"],
+                    "journal": "J Exp Clin Cancer Res",
+                    "year": 2024,
+                    "is_full_text": True,
+                    "verified": True,
+                    "is_verified": True,
+                    "farsi_synthesis_summary": "پژوهش چن و همکاران (۲۰۲۴) فعال‌سازی مسیر آپوپتوز را تایید نمود [2]."
+                }
+            ]
         }
         raw_md = ProposalGenerator.assemble_pajooheshyar_28(breast_data)
 

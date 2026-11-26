@@ -141,7 +141,8 @@ class EquatorComplianceAuditor:
         if not archetype and classify_study_archetype is not None:
             archetype = classify_study_archetype(context or all_text, sections=sections)
 
-        qpcr_keywords = ["qpcr", "real-time pcr", "rt-pcr", "pcr", "بیان ژن", "rna", "mrna", "پرایمر", "primer"]
+        qpcr_keywords = ["qpcr", "real-time pcr", "rt-pcr", "بیان ژن", "پرایمر", "primer"]
+        has_qpcr = any(k in all_text for k in qpcr_keywords) or bool(re.search(r'\b(?:pcr|rna|mrna)\b', all_text))
         compound_keywords = ["عصاره", "دارو", "ترکیب", "تیمار", "غلظت", "ic50", "compound", "drug", "nanoparticle"]
         cell_keywords = ["کشت سلول", "رده سلولی", "cell culture", "in vitro", "برون‌تن", "cell line"]
         animal_patterns = [
@@ -161,7 +162,7 @@ class EquatorComplianceAuditor:
             return ["STARD_2015"]
         if archetype == "in_vivo":
             guidelines.append("ARRIVE_2_0_ANIMAL_STUDIES")
-            if any(k in all_text for k in qpcr_keywords):
+            if has_qpcr:
                 guidelines.append("MIQE_QPCR_STANDARDS")
             if any(k in all_text for k in compound_keywords):
                 guidelines.append("REAGENT_CHEMICAL_AUTHENTICATION")
@@ -169,7 +170,7 @@ class EquatorComplianceAuditor:
 
         if archetype == "in_vitro" or any(k in all_text for k in cell_keywords):
             guidelines.append("OECD_GCCP_CELL_CULTURE")
-            if any(k in all_text for k in qpcr_keywords):
+            if has_qpcr:
                 guidelines.append("MIQE_QPCR_STANDARDS")
             if any(k in all_text for k in compound_keywords) or archetype == "in_vitro":
                 if "REAGENT_CHEMICAL_AUTHENTICATION" not in guidelines:
@@ -208,7 +209,9 @@ class EquatorComplianceAuditor:
         ))
 
         # 2. STR Profiling Authentication
-        has_str = any(term in full_methods for term in ["str", "پروفایل ژنتیکی", "short tandem repeat", "احراز هویت ژنتیکی", "شناسنامه"])
+        has_str = bool(re.search(r'\bstr\b', full_methods)) or any(
+            term in full_methods for term in ["پروفایل ژنتیکی", "short tandem repeat", "احراز هویت ژنتیکی", "شناسنامه"]
+        )
         checks.append(GuidelineItemCheck(
             guideline="OECD_GCCP",
             criterion_fa="احراز هویت سلولی با آنالیز پروفایل STR (Short Tandem Repeat) جهت ممانعت از آلودگی متقاطع",
@@ -249,7 +252,9 @@ class EquatorComplianceAuditor:
         full_methods = f"{sections.get(13, '')} {sections.get(19, '')} {sections.get(20, '')} {sections.get(21, '')} {sections.get(23, '')} {sections.get(27, '')}".lower()
 
         # 1. RNA Quality & Integrity (RIN / Ratio)
-        has_rna_qual = any(term in full_methods for term in ["rin", "نانودراپ", "nanodrop", "260/280", "کیفیت rna", "سالم بودن rna", "ژل آگارز"])
+        has_rna_qual = bool(re.search(r'\brin\b', full_methods)) or any(
+            term in full_methods for term in ["نانودراپ", "nanodrop", "260/280", "کیفیت rna", "سالم بودن rna", "ژل آگارز"]
+        )
         checks.append(GuidelineItemCheck(
             guideline="MIQE",
             criterion_fa="سنجش خلوص و سلامت RNA با نانودراپ (نسبت A260/A280) و شاخص سلامت RIN",

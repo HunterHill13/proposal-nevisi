@@ -26,7 +26,7 @@ License: MIT / Academic Grant Compliance
 import os
 import json
 from typing import Dict, Any, List, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 
 try:
     from scripts.epistemic_rigor_auditor import EpistemicRigorAuditor, EpistemicRigorGateError
@@ -42,9 +42,11 @@ class ProposalResearchDossier:
     def __init__(self, topic: str, domain: str = "Biomedical Science"):
         self.topic = topic
         self.domain = domain
-        self.created_at = datetime.utcnow().isoformat() + "Z"
+        self.created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         self.sealed_at: Optional[str] = None
         self.is_sealed: bool = False
+        self.executed_queries: List[Dict[str, Any]] = []
+        self.negative_findings_caveat: str = ""
 
         self.hypotheses: Dict[str, str] = {
             "h0": "",
@@ -238,8 +240,30 @@ class ProposalResearchDossier:
 
         self.audit_report = report
         self.is_sealed = True
-        self.sealed_at = datetime.utcnow().isoformat() + "Z"
+        self.sealed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         return report
+
+    def add_executed_query(
+        self,
+        database: str,
+        query: str,
+        hit_count: int = 0,
+        search_layer: str = "tier1_mesh",
+        status: str = "EXECUTED",
+    ) -> None:
+        """Records real bibliographic query execution telemetry."""
+        self.executed_queries.append({
+            "database": str(database),
+            "query": str(query),
+            "hit_count": int(hit_count),
+            "search_layer": str(search_layer),
+            "status": str(status),
+            "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        })
+
+    def set_negative_findings_caveat(self, caveat: str) -> None:
+        """Records explicit caveat when zero negative/null findings are retrieved."""
+        self.negative_findings_caveat = str(caveat or "").strip()
 
     def to_dict(self) -> Dict[str, Any]:
         """Serializes dossier state into a dictionary."""
@@ -257,6 +281,8 @@ class ProposalResearchDossier:
             "contradictory_evidence": self.contradictory_evidence,
             "limitations_and_boundaries": self.limitations_and_boundaries,
             "negative_search_strategy": self.negative_search_strategy,
+            "negative_findings_caveat": self.negative_findings_caveat,
+            "executed_queries": self.executed_queries,
             "audit_report": self.audit_report
         }
 
@@ -332,7 +358,7 @@ class ProposalResearchDossier:
             f"| **خانواده طراحی مطالعه** | `{self.methodological_invariants.get('study_family')}` |",
             f"| **نقطه پایانی اولیه (Primary Endpoint)** | {self.methodological_invariants.get('primary_endpoint')} |",
             f"| **فرمول محاسبه حجم نمونه** | `{self.methodological_invariants.get('sample_size_formula')}` |",
-            f"| **تعداد نمونه کل ($N$)** | `{self.methodological_invariants.get('target_n')}` |",
+            f"| **تعداد نمونه کل ($N$)** | `{'N/A (Search Saturation)' if (any(k in str(self.methodological_invariants.get('study_family', '')).lower() for k in ('scoping', 'prisma', 'مرور دامنه‌ای')) and self.methodological_invariants.get('target_n') is None) else self.methodological_invariants.get('target_n')}` |",
             f"| **مدل/آزمون آماری اولیه** | `{self.methodological_invariants.get('statistical_test')}` |",
             f"| **سطح خطا و توان آزمون** | {self._format_alpha_power()} |",
             f"",

@@ -1,0 +1,114 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DocxInspectionReport",
+  "description": "Compiled Word (.docx) OOXML/OMML structural, font, BiDi, header, and LaTeX leakage inspection report.",
+  "type": "object",
+  "required": [
+    "inspection_status",
+    "paragraphs_count",
+    "h1_headings_count",
+    "h1_numbers",
+    "tables_count",
+    "source_has_math",
+    "omml_elements_count",
+    "leaked_latex_tokens",
+    "leaked_markdown_tokens",
+    "justified_soft_breaks_count",
+    "all_tables_have_tblHeader",
+    "all_rows_have_cantSplit",
+    "first_page_header_suppressed",
+    "cover_page_present",
+    "font_verified",
+    "hard_05_pass",
+    "hard_07_pass"
+  ],
+  "properties": {
+    "inspection_status": {
+      "type": "string",
+      "enum": [
+        "INSPECTION_PASSED",
+        "DUPLICATED_SECTION_DETECTED",
+        "WRONG_SECTION_ORDER",
+        "STRUCTURAL_DEFECT",
+        "FILE_NOT_FOUND",
+        "MALFORMED_DOCX",
+        "EMPTY_DOCX"
+      ]
+    },
+    "docx_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "paragraphs_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "h1_headings_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "h1_numbers": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "tables_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source_has_math": {
+      "type": "boolean"
+    },
+    "omml_elements_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "leaked_latex_tokens": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "leaked_markdown_tokens": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "justified_soft_breaks_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "all_tables_have_tblHeader": {
+      "type": "boolean"
+    },
+    "all_rows_have_cantSplit": {
+      "type": "boolean"
+    },
+    "first_page_header_suppressed": {
+      "type": "boolean"
+    },
+    "cover_page_present": {
+      "type": "boolean"
+    },
+    "font_verified": {
+      "type": "boolean"
+    },
+    "hard_05_pass": {
+      "type": "boolean"
+    },
+    "hard_07_pass": {
+      "type": "boolean"
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true
+}

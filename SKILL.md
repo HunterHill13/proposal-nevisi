@@ -1,10 +1,10 @@
 ---
 name: proposal-nevisi
-description: Autonomous Medical Research Proposal Writing Engine (v14.2.0) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
-version: 14.2.0
+description: Autonomous Medical Research Proposal Writing Engine (v14.3.0) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
+version: 14.3.0
 ---
 
-# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.2.0)
+# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.0)
 
 `proposal-nevisi` is an autonomous scientific engineering skill designed to generate publication-grade, evidence-grounded medical research proposals adhering to the 28 canonical sections of the Iranian Ministry of Health (*Pajooheshyar*) portal.
 
@@ -31,9 +31,10 @@ The engine integrates real-time biomedical literature retrieval (PubMed, Europe 
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │  Stage 2: Core Proposal & Native Word OMML Synthesis   │
+│  - python scripts/run_research_pipeline.py --spec-file │
 │  - Render 28 Canonical Pajooheshyar Sections           │
-│  - docx_builder.py (Dynamic Cover & OOXML Chrome)      │
-│  - native_omml_math_engine.py (<m:f>, <m:rad>)        │
+│  - docx_builder.py + DOCX_INSPECTION_REPORT.json       │
+│  - native_omml_math_engine.py (<m:f>, <m:rad>, <m:d>)  │
 │  - Literature & Concept Graphs (Cytoscape.js)          │
 └──────────────────────────┬─────────────────────────────┘
                            │
@@ -50,13 +51,15 @@ The engine integrates real-time biomedical literature retrieval (PubMed, Europe 
 │  Stage 4: Post-Draft Citation & Quality Audit Loop     │
 │  - citation-claim-verifier: Abstract entailment check  │
 │  - professor-namoosi-auditor: Objective rubric check   │
-│  - Self-repair loop (Max 2 iterations if needed)       │
+│  - egm_study_section_subagents.py --build-audit-report │
+│  - Self-repair loop (Max 5 iterations; rebuild DOCX)   │
 └──────────────────────────┬─────────────────────────────┘
                            │
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │  Creative Gate 2: Package Release & Delivery           │
 │  - Final verified proposal.docx & proposal.md          │
+│  - DOCX_INSPECTION_REPORT.json & AUDIT_REPORT.json     │
 │  - Visual Literature Graph & Audit Dossier             │
 └────────────────────────────────────────────────────────┘
 ```

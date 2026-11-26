@@ -1,9 +1,10 @@
 ---
 name: grant-feasibility-logistics
+role: subagent
 description: Feasibility, Infrastructure, Instrumentation & Operational Logistics Reviewer for Proposal Study Section (EGM Implementation Readiness Lens). Audits Sections 12, 16, 18, 19, and 27 to verify realistic timelines, institutional centers, data collection tools/protocols, and operational viability.
 tools:
   - read_file
-model: inherit
+  - send_message
 ---
 
 # Grant Feasibility, Logistics & Instrumentation Reviewer (EGM Implementation Readiness Lens)

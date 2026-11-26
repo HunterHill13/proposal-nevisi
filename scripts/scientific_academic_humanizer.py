@@ -22,6 +22,7 @@ import re
 import math
 import json
 import time
+from collections import Counter
 from typing import Dict, List, Any, Tuple, Optional, Set
 from dataclasses import dataclass, field
 
@@ -71,10 +72,10 @@ class DataInvariantGate:
     biomedical, and bibliographic invariants during text humanization.
     """
 
-    # Numeric invariants: integers, decimals, percentages, ratios, scientific notations
+    # Numeric invariants: integers, decimals, percentages, ratios, scientific notations, signed/inequality
     NUMBER_PATTERN = re.compile(
         r'(?<![A-Za-z0-9_])'
-        r'(?:\d+(?:\.\d+)?%?|\d+/\d+|\d+:\d+|\d+\s*×\s*10\^[-+]?\d+|\d+\s*\\times\s*10\^[-+]?\d+)'
+        r'(?:[+-]?\d+(?:\.\d+)?%?|\d+/\d+|\d+:\d+|\d+\s*×\s*10\^[-+]?\d+|\d+\s*\\times\s*10\^[-+]?\d+)'
         r'(?![A-Za-z0-9_])'
     )
 
@@ -98,58 +99,46 @@ class DataInvariantGate:
     )
 
     @classmethod
-    def extract_invariants(cls, text: str) -> Dict[str, Set[str]]:
-        """Extracts all protected tokens from text grouped by category."""
+    def extract_invariants(cls, text: str) -> Dict[str, Counter]:
+        """Extracts all protected token multisets from text grouped by category."""
         if not text:
-            return {"numbers": set(), "stats": set(), "biblio": set(), "biomed": set()}
+            return {"numbers": Counter(), "stats": Counter(), "biblio": Counter(), "biomed": Counter()}
 
         # Normalize Persian/Arabic digits to English ASCII for canonical invariant matching
         norm_text = text
         for fa_d, en_d in zip("۰۱۲۳۴۵۶۷۸۹", "0123456789"):
             norm_text = norm_text.replace(fa_d, en_d)
 
-        numbers = set(cls.NUMBER_PATTERN.findall(norm_text))
-        stats = set(cls.STAT_PATTERN.findall(norm_text))
-        biblio = set(cls.BIBLIO_PATTERN.findall(norm_text))
-        biomed = set(cls.BIOMED_PATTERN.findall(norm_text))
-
         return {
-            "numbers": numbers,
-            "stats": stats,
-            "biblio": biblio,
-            "biomed": biomed
+            "numbers": Counter(cls.NUMBER_PATTERN.findall(norm_text)),
+            "stats": Counter(cls.STAT_PATTERN.findall(norm_text)),
+            "biblio": Counter(cls.BIBLIO_PATTERN.findall(norm_text)),
+            "biomed": Counter(cls.BIOMED_PATTERN.findall(norm_text)),
         }
 
     @classmethod
     def verify(cls, original_text: str, humanized_text: str) -> Tuple[bool, List[str]]:
         """
-        Verifies that every invariant present in original_text is preserved in humanized_text.
+        Verifies multiset equality of every invariant present in original_text vs humanized_text.
         Returns (is_passed, list_of_violations).
         """
         orig_inv = cls.extract_invariants(original_text)
         hum_inv = cls.extract_invariants(humanized_text)
 
         violations = []
-
-        # Check numbers
-        missing_numbers = orig_inv["numbers"] - hum_inv["numbers"]
-        if missing_numbers:
-            violations.append(f"Missing numbers/percentages: {sorted(list(missing_numbers))}")
-
-        # Check bibliographic citations & identifiers
-        missing_biblio = orig_inv["biblio"] - hum_inv["biblio"]
-        if missing_biblio:
-            violations.append(f"Missing citations/PMID/DOI: {sorted(list(missing_biblio))}")
-
-        # Check statistical descriptors
-        missing_stats = orig_inv["stats"] - hum_inv["stats"]
-        if missing_stats:
-            violations.append(f"Missing statistical tokens: {sorted(list(missing_stats))}")
-
-        # Check biomedical entities & genes
-        missing_biomed = orig_inv["biomed"] - hum_inv["biomed"]
-        if missing_biomed:
-            violations.append(f"Missing biomedical entities/units: {sorted(list(missing_biomed))}")
+        for cat, label in [
+            ("numbers", "numbers/percentages"),
+            ("biblio", "citations/PMID/DOI"),
+            ("stats", "statistical tokens"),
+            ("biomed", "biomedical entities/units"),
+        ]:
+            if orig_inv[cat] != hum_inv[cat]:
+                diff_missing = list((orig_inv[cat] - hum_inv[cat]).elements())
+                diff_extra = list((hum_inv[cat] - orig_inv[cat]).elements())
+                if diff_missing:
+                    violations.append(f"Missing {label}: {sorted(diff_missing)}")
+                if diff_extra:
+                    violations.append(f"Extra {label}: {sorted(diff_extra)}")
 
         return (len(violations) == 0, violations)
 
@@ -183,11 +172,11 @@ class PersianAIClicheEngine:
             "id": "c2_shayan_zekr",
             "pattern": r'(?:\bشایان ذکر است که\b|\bشایان ذکر است،?|\bلازم به ذکر است که\b|\bلازم به ذکر است،?|\bشایان توجه است که\b)',
             "replacements": [
-                "یافته‌های تجربی موید آن است که",
-                "داده‌های آزمایشگاهی نشان می‌دهند که",
-                "بر اساس مستندات بالینی موجود،",
-                "بررسی‌های مولکولی حاکی از آن است که",
-                "مستندات حاکی از آن است که"
+                "یافته‌های موجود موید آن است که",
+                "داده‌های گزارش‌شده نشان می‌دهند که",
+                "بر اساس مستندات علمی موجود،",
+                "بررسی‌های پیشین حاکی از آن است که",
+                "شواهد پژوهشی حاکی از آن است که"
             ],
             "description": "حذف تکیه‌کلام شایان ذکر است / لازم به ذکر است"
         },
@@ -196,9 +185,9 @@ class PersianAIClicheEngine:
             "pattern": r'(?:\bنقش بسزایی دارد\b|\bنقش به سزایی ایفا می‌کند\b|\bنقش بسزایی ایفا می‌کند\b|\bنقش به سزایی دارد\b|\bنقش پررنگی دارد\b)',
             "replacements": [
                 "نقش تعیین‌کننده دارد",
-                "به‌طور معناداری بر فرآیند پاتولوژیک اثر می‌گذارد",
-                "موجب تعدیل مستقیم مسیرهای سلولی می‌شود",
-                "در کنترل فرآیندهای تنظیمی مداخله دارد"
+                "به‌طور معناداری بر پیامد مورد بررسی اثر می‌گذارد",
+                "در تنظیم متغیرهای کلیدی مسئله مداخله دارد",
+                "در کنترل فرآیندهای مرتبط مداخله دارد"
             ],
             "description": "حذف کلیشه نقش بسزایی دارد"
         },
@@ -206,8 +195,8 @@ class PersianAIClicheEngine:
             "id": "c4_haez_ahmiat",
             "pattern": r'(?:\bحائز اهمیت است\b|\bاز اهمیت بالایی برخوردار است\b|\bحائز اهمیت فراوان است\b|\bاهمیت بسزایی دارد\b)',
             "replacements": [
-                "اهمیت بالینی مستقیمی دارد",
-                "محور تحلیل فارماکولوژیک قرار می‌گیرد",
+                "اهمیت پژوهشی مستقیمی دارد",
+                "محور تحلیل روش‌شناختی قرار می‌گیرد",
                 "ضرورت روش‌شناختی دارد",
                 "جایگاه راهبردی دارد"
             ],
@@ -217,7 +206,7 @@ class PersianAIClicheEngine:
             "id": "c5_be_tor_kholase",
             "pattern": r'(?:\bبه طور خلاصه،?|\bبه‌طور خلاصه،?|\bدر یک جمع‌بندی کلی،?|\bبه طور کلی،?|\bبه‌طور کلی،?)',
             "replacements": [
-                "برآیند داده‌های تجربی نشان می‌دهد",
+                "برآیند داده‌های موجود نشان می‌دهد",
                 "سنتز شواهد نشان می‌دهد",
                 "مجموع شواهد حاکی از آن است که",
                 "بر پایه شواهد تجمیع‌شده،"
@@ -229,7 +218,7 @@ class PersianAIClicheEngine:
             "pattern": r'(?:\bمی‌توان گفت که\b|\bمیتوان گفت که\b|\bباید اذعان داشت که\b|\bشایسته است اشاره شود که\b)',
             "replacements": [
                 "داده‌ها نشان می‌دهند که",
-                "شواهد بیوشیمیایی حاکی از آن است که",
+                "شواهد پژوهشی حاکی از آن است که",
                 "ارزیابی مستندات تایید می‌کند که"
             ],
             "description": "حذف عبارات حاشیه‌ای می‌توان گفت که"
@@ -239,8 +228,8 @@ class PersianAIClicheEngine:
             "pattern": r'(?:\bچشم‌انداز نوینی\b|\bچشم انداز نوینی\b|\bافق‌های جدیدی\b|\bافق های جدیدی\b)',
             "replacements": [
                 "مسیر تحقیقاتی هدفمندی",
-                "رویکرد درمانی ارتقایافته‌ای",
-                "پروتکل مداخله‌ای نوینی"
+                "رویکرد پژوهشی ارتقایافته‌ای",
+                "چارچوب ارزیابی ساختاریافته‌ای"
             ],
             "description": "حذف استعاره ژورنالیستی چشم‌انداز نوین"
         },
@@ -248,19 +237,19 @@ class PersianAIClicheEngine:
             "id": "c8_chalesh_asasi",
             "pattern": r'(?:\bبه عنوان یک چالش اساسی\b|\bبه‌عنوان یک چالش اساسی\b|\bبه عنوان چالش اساسی\b)',
             "replacements": [
-                "به‌عنوان یک معضل بالینی حل‌نشده",
-                "به‌عنوان گره‌گاه تشخیصی-درمانی",
-                "به‌عنوان مانع اصلی اثربخشی درمان"
+                "به‌عنوان یک شکاف دانشی حل‌نشده",
+                "به‌عنوان محدودیت کلیدی روش‌شناختی",
+                "به‌عنوان مانع اصلی در شواهد موجود"
             ],
-            "description": "جایگزینی چالش اساسی با معضل بالینی دقیق"
+            "description": "جایگزینی چالش اساسی با بیان دقیق پژوهشی"
         },
         {
             "id": "c9_hamantor_ke_midanim",
             "pattern": r'(?:\bهمانطور که می‌دانیم،?|\bهمان‌طور که می‌دانیم،?|\bپر واضح است که\b|\bبدیهی است که\b)',
             "replacements": [
                 "طبق استانداردهای مصوب علمی",
-                "مستندات بالینی اثبات کرده‌اند که",
-                "بر اساس داده‌های تجربی مستند"
+                "مستندات پژوهشی گزارش کرده‌اند که",
+                "بر اساس داده‌های مستند پیشین"
             ],
             "description": "حذف ادعای غیرعلمی همانطور که می‌دانیم"
         },
@@ -270,7 +259,7 @@ class PersianAIClicheEngine:
             "replacements": [
                 "مطالعات متعددی در این حوزه متمرکز شده‌اند",
                 "پژوهش‌های پیشین بر این محور استوار بوده‌اند",
-                "کارآزمایی‌های گوناگونی به انجام رسیده‌اند"
+                "بررسی‌های گوناگونی به انجام رسیده‌اند"
             ],
             "description": "علمی‌سازی تلاش‌های فراوانی صورت گرفته"
         },
@@ -278,8 +267,8 @@ class PersianAIClicheEngine:
             "id": "c11_bedoon_shak",
             "pattern": r'(?:\bبدون شک،?|\bبی‌تردید،?|\bبی تردید،?)',
             "replacements": [
-                "شواهد بیوشیمیایی نشان می‌دهند",
-                "داده‌های اپیدمیولوژیک تایید می‌کنند",
+                "شواهد موجود نشان می‌دهند",
+                "داده‌های پژوهشی تایید می‌کنند",
                 "مستندات موجود نشان می‌دهد"
             ],
             "description": "حذف قطعیت‌های غیرعلمی بدون شک"
@@ -298,11 +287,11 @@ class PersianAIClicheEngine:
             "id": "c13_dastkhosh_taghyir",
             "pattern": r'(?:\bدستخوش تغییرات\b|\bدستخوش دگرگونی\b)',
             "replacements": [
-                "دچار دگرگونی‌های مولکولی",
-                "متحمل تغییرات ساختاری",
+                "دچار دگرگونی‌های ساختاری",
+                "متحمل تغییرات قابل اندازه‌گیری",
                 "تحت تاثیر نوسانات تنظیمی"
             ],
-            "description": "جایگزینی دستخوش تغییرات با بیان مکانیکی"
+            "description": "جایگزینی دستخوش تغییرات با بیان دقیق"
         },
         {
             "id": "c14_be_tor_fazaende",
@@ -319,8 +308,8 @@ class PersianAIClicheEngine:
             "pattern": r'(?:\bبه خوبی شناخته شده است\b|\bبه‌خوبی شناخته شده است\b|\bبه خوبی اثبات شده است\b)',
             "replacements": [
                 "در متون علمی مستند گردیده است",
-                "در مطالعات پیشین به اثبات رسیده است",
-                "بر پایه شواهد آزمایشگاهی تثبیت شده است"
+                "در مطالعات پیشین گزارش شده است",
+                "بر پایه شواهد موجود توصیف شده است"
             ],
             "description": "حذف به خوبی شناخته شده است"
         },
@@ -328,9 +317,9 @@ class PersianAIClicheEngine:
             "id": "c16_navidbakhsh",
             "pattern": r'(?:\bنویدبخش\b|\bبسیار نویدبخش\b)',
             "replacements": [
-                "دارای پتانسیل فارماکولوژیک",
-                "واجد ارزش ترجمانی بالینی",
-                "با اثربخشی بیولوژیک بالقوه"
+                "دارای پتانسیل پژوهشی",
+                "واجد ارزش کاربردی بالقوه",
+                "با اثربخشی قابل بررسی"
             ],
             "description": "حذف واژه شعاری نویدبخش"
         },
@@ -338,9 +327,9 @@ class PersianAIClicheEngine:
             "id": "c17_tasir_shegeft",
             "pattern": r'(?:\bتاثیر شگرف\b|\bتأثیر شگرف\b|\bتحول شگرف\b)',
             "replacements": [
-                "اثر بیولوژیک بارز",
+                "اثر قابل توجه",
                 "تغییر معنادار عملکردی",
-                "پاسخ فارماکودینامیک مشخص"
+                "پاسخ مشخص و قابل سنجش"
             ],
             "description": "حذف واژگان اغراق‌آمیز تحول شگرف"
         },
@@ -368,9 +357,9 @@ class PersianAIClicheEngine:
             "id": "c20_bar_kasi_pooshide_nist",
             "pattern": r'(?:\bبر کسی پوشیده نیست که\b|\bامروزه بر کسی پوشیده نیست که\b)',
             "replacements": [
-                "طبق گزارش‌های سازمان جهانی بهداشت (WHO)،",
-                "بر پایه مستندات همه‌گیرشناسی مصوب،",
-                "شواهد اپیدمیولوژیک نشان می‌دهند که"
+                "بر پایه گزارش‌های علمی موجود،",
+                "بر پایه مستندات پژوهشی منتشرشده،",
+                "شواهد علمی موجود نشان می‌دهند که"
             ],
             "description": "حذف بر کسی پوشیده نیست"
         },
@@ -378,8 +367,8 @@ class PersianAIClicheEngine:
             "id": "c21_tar_o_pood",
             "pattern": r'(?:\bتار و پود\b|\bپیچیدگی‌های ظریف\b|\bپیچیدگی های ظریف\b)',
             "replacements": [
-                "روابط متقابل بیوشیمیایی",
-                "شبکه برهم‌کنش‌های سلولی",
+                "روابط متقابل اجزای سیستم",
+                "شبکه برهم‌کنش‌های چندسطحی",
                 "مکانیسم‌های تنظیمی پیچیده"
             ],
             "description": "حذف استعاره ادبی تار و پود"
@@ -388,9 +377,9 @@ class PersianAIClicheEngine:
             "id": "c22_noghte_atf",
             "pattern": r'(?:\bدر نقطه عطف\b|\bنقطه عطفی در\b)',
             "replacements": [
-                "در فاز تصمیم‌گیری بالینی",
-                "در مرحله ارزیابی ترجمانی",
-                "نقطه گذار به مدل‌های پیشرفته"
+                "در مرحله ارزیابی دقیق",
+                "در فاز تصمیم‌گیری روش‌شناختی",
+                "نقطه گذار به ارزیابی ساختاریافته"
             ],
             "description": "حذف استعاره نقطه عطف"
         },
@@ -398,8 +387,8 @@ class PersianAIClicheEngine:
             "id": "c23_nokte_taamol",
             "pattern": r'(?:\bنکته قابل تامل این است که\b|\bنکته قابل تأمل این است که\b|\bنکته جالب توجه این است که\b)',
             "replacements": [
-                "تحلیل مکانیکی نشان می‌دهد که",
-                "شواهد سلولی بیانگر آن است که",
+                "تحلیل شواهد نشان می‌دهد که",
+                "شواهد موجود بیانگر آن است که",
                 "داده‌های مستخرج موید آن است که"
             ],
             "description": "حذف نکته قابل تامل"
@@ -410,7 +399,7 @@ class PersianAIClicheEngine:
             "replacements": [
                 "طی دهه‌های گذشته در کانون پژوهش‌های تخصصی قرار داشته است",
                 "بر اساس پیشینه مستند چند دهه اخیر",
-                "در مطالعات تاریخی داروشناسی"
+                "در مطالعات پیشین این حوزه"
             ],
             "description": "جایگزینی از دیرباز با دوره‌های زمانی استاندارد"
         },
@@ -418,9 +407,9 @@ class PersianAIClicheEngine:
             "id": "c25_rahgosha",
             "pattern": r'(?:\bراهگشا باشد\b|\bمی‌تواند راهگشا باشد\b|\bراهگشای مشکلات باشد\b)',
             "replacements": [
-                "منجر به بهینه‌سازی استراتژی مداخله گردد",
+                "منجر به بهینه‌سازی استراتژی پژوهش گردد",
                 "به تدوین پروتکل‌های موثرتر یاری رساند",
-                "پاسخ‌دهی درمانی را ارتقا بخشد"
+                "دقت ارزیابی و تصمیم‌گیری را ارتقا بخشد"
             ],
             "description": "حذف کلیشه راهگشا باشد"
         },
@@ -429,7 +418,7 @@ class PersianAIClicheEngine:
             "pattern": r'(?:\bبا توجه به موارد فوق،?|\bبا عنایت به مطالب ذکر شده،?|\bبا توجه به نکات مطرح شده،?)',
             "replacements": [
                 "بر این مبنا و با تکیه بر شواهد یادشده،",
-                "بر پایه شواهد آزمایشگاهی احصاشده،",
+                "بر پایه شواهد علمی احصاشده،",
                 "با اتکا به این پشتوانه علمی،"
             ],
             "description": "علمی‌سازی با توجه به موارد فوق"
@@ -438,9 +427,9 @@ class PersianAIClicheEngine:
             "id": "c27_omid_ziad",
             "pattern": r'(?:\bامیدهای زیادی ایجاد کرده است\b|\bامیدهای فراوانی برانگیخته است\b)',
             "replacements": [
-                "شواهد پیش‌بالینی اولیه را فراهم ساخته است",
-                "فرضیه اثربخشی بیولوژیک را تقویت نموده است",
-                "توجیه فارماکولوژیک لازم را محقق کرده است"
+                "شواهد اولیه قابل بررسی را فراهم ساخته است",
+                "فرضیه پژوهش را تقویت نموده است",
+                "توجیه روش‌شناختی لازم را محقق کرده است"
             ],
             "description": "حذف امیدهای زیادی ایجاد کرده است"
         },
@@ -566,8 +555,12 @@ class BurstinessEngine:
 
         for p in paragraphs:
             p_strip = p.strip()
-            # Do not touch headers, tables, code blocks, or short single sentences
-            if not p_strip or p_strip.startswith("#") or p_strip.startswith("|") or p_strip.startswith("```"):
+            # Do not touch headers, tables, code blocks, lists, blockquotes, or display math
+            if (
+                not p_strip
+                or p_strip.startswith(("#", "|", "```", ">", "* ", "- ", "$$", r"\["))
+                or re.match(r'^\d+\.\s+', p_strip)
+            ):
                 calibrated_paragraphs.append(p)
                 continue
 
@@ -577,13 +570,11 @@ class BurstinessEngine:
             for s in sentences:
                 s_strip = s.strip()
                 words = cls.tokenize_words(s_strip)
-                # If a sentence is overly long (> 32 words) and contains weak coordinating junctions e.g. " و در نتیجه " or " به طوری که "
-                if len(words) > 32 and not re.search(r'\[\d+\]', s_strip[:len(s_strip)//2]):
-                    # Attempt split at prominent explanatory conjunctions
+                # If a sentence is overly long (> 32 words) and contains weak coordinating junctions without inline math
+                if len(words) > 32 and not re.search(r'\[\d+\]|\$[^$]+\$', s_strip[:len(s_strip)//2]):
                     split_candidate = re.split(r'\s+و بدین ترتیب\s+|\s+و در نتیجه\s+|\s+به‌طوری‌که\s+|\s+به طوری که\s+', s_strip, maxsplit=1)
                     if len(split_candidate) == 2 and len(cls.tokenize_words(split_candidate[0])) >= 8 and len(cls.tokenize_words(split_candidate[1])) >= 8:
                         candidate_s = f"{split_candidate[0]}. بر این مبنا، {split_candidate[1]}"
-                        # Invariant check on sentence level
                         passed, _ = DataInvariantGate.verify(s_strip, candidate_s)
                         if passed:
                             new_sentences.append(candidate_s)
@@ -592,12 +583,12 @@ class BurstinessEngine:
                 new_sentences.append(s_strip)
 
             calibrated_p = " ".join(s for s in new_sentences if s)
-            # Full paragraph invariant check
+            # Commit only if invariants pass AND sentence-length variance strictly increases
             p_passed, _ = DataInvariantGate.verify(p, calibrated_p)
-            if p_passed:
+            if p_passed and cls.compute_burstiness(calibrated_p) > cls.compute_burstiness(p):
                 calibrated_paragraphs.append(calibrated_p)
             else:
-                calibrated_paragraphs.append(p)  # Rollback on paragraph failure
+                calibrated_paragraphs.append(p)
 
         return "\n\n".join(calibrated_paragraphs)
 
@@ -678,6 +669,7 @@ class ScientificAcademicHumanizer:
             final_text = text
             burst_after = burst_before
             is_mod = False
+            replaced_cliches = []
         else:
             final_text = calibrated_text
             burst_after = BurstinessEngine.compute_burstiness(final_text)
@@ -721,13 +713,13 @@ class ScientificAcademicHumanizer:
         if not selected_targets:
             selected_targets = self.TARGET_SECTIONS_28 if str(format_type) in ["28", "auto"] else self.TARGET_SECTIONS_14
 
-        # Split markdown by top-level section headers (## N. ...) while preserving trailing newlines on headers
-        section_pattern = re.compile(r'(^##\s+(\d+)\.\s+[^\n]+\n*)', re.MULTILINE)
-        splits = section_pattern.split(md_text)
+        from core_policies import split_proposal_sections_with_spans
+        preamble_lines, sec_records = split_proposal_sections_with_spans(md_text)
 
-        # splits structure: [preamble, header1, sec_num1, body1, header2, sec_num2, body2, ...]
         out_parts = []
-        out_parts.append(splits[0])  # Document title / metadata
+        preamble_txt = "\n".join(preamble_lines).strip()
+        if preamble_txt:
+            out_parts.append(preamble_txt + "\n\n")
 
         total_cliches_replaced = 0
         replaced_details = []
@@ -735,12 +727,10 @@ class ScientificAcademicHumanizer:
         all_passed = True
         overall_violations = []
 
-        i = 1
-        while i < len(splits):
-            header = splits[i]
-            sec_num = int(splits[i+1])
-            body = splits[i+2]
-            i += 3
+        for rec in sec_records:
+            sec_num = rec["section_num"]
+            header = rec["header_line"].rstrip() + "\n\n"
+            body = rec["body"]
 
             # Determine whether this section is an approved narrative section
             if sec_num in selected_targets:

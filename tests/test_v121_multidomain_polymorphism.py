@@ -290,7 +290,7 @@ class TestV121MultiDomainPolymorphism(unittest.TestCase):
         sec22 = res.formatted_sections_fa[22]
         self.assertIn("Buderer", res.sample_size_biostatistics["sample_size_formula_name"])
         self.assertIn("بودرر", sec22)
-        self.assertTrue("725" in sec22 or "۷۲۵" in sec22)
+        self.assertTrue("727" in sec22 or "۷۲۷" in sec22)
         self.assertNotIn("Mead's Resource Equation", sec22)
 
         sec23 = res.formatted_sections_fa[23]

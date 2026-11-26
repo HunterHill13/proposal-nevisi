@@ -1,9 +1,10 @@
 ---
 name: grant-academic-style-voice
+role: subagent
 description: Academic Style, Scholarly Voice & Prose Hygiene Reviewer for Proposal Study Section (EGM Style & Academic Voice Lens). Audits Sections 2, 3, 4, 6, 13, 26, 27, and overall text based on Academic Humanizer 6-layer principles (lexical hygiene, sentence cadence burstiness >= 8.0, archetype-appropriate operational grounding, zero premature certainty, naturalized lists, data invariant protection, clean author manuscript delivery).
 tools:
   - read_file
-model: inherit
+  - send_message
 ---
 
 # Grant Academic Style & Scholarly Voice Reviewer (EGM Style Lens)

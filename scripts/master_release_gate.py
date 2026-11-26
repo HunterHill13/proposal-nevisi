@@ -430,14 +430,55 @@ def audit_research_engine_v9_0_criteria() -> Dict[str, Any]:
 
 
 def audit_6_tier_hierarchy(t_res: Dict[str, Any], m_res: Dict[str, Any], r_res: Dict[str, Any]) -> List[Any]:
-    """Phase 5: Asserts and logs the 6-tier software & scientific testing hierarchy."""
+    """Phase 5: Executes and logs the 6-tier software & scientific testing hierarchy."""
+    import importlib
+    import io
+    import contextlib
+
+    # Tier 1: Dynamic import of every Python module in scripts/ verifying zero import-time stdout
+    scripts_dir = os.path.join(PROJECT_ROOT, "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    py_files = sorted(f[:-3] for f in os.listdir(scripts_dir) if f.endswith(".py") and not f.startswith("__"))
+    import_failures = []
+    stdout_leaks = []
+    for mod_name in py_files:
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                importlib.import_module(mod_name)
+            if buf.getvalue().strip():
+                stdout_leaks.append(mod_name)
+        except Exception as exc:
+            import_failures.append(f"{mod_name}: {exc}")
+    tier1_ok = (len(import_failures) == 0 and len(stdout_leaks) == 0)
+    tier1_detail = f"{len(py_files)} engine modules imported cleanly with zero stdout side-effects" if tier1_ok else f"Import failures={import_failures}, stdout_leaks={stdout_leaks}"
+
+    # Tier 5: 12 JSON Schemas + OMML math engine verification
+    schemas_dir = os.path.join(PROJECT_ROOT, "schemas")
+    schema_files = sorted(f for f in os.listdir(schemas_dir) if f.endswith(".json")) if os.path.isdir(schemas_dir) else []
+    schemas_ok = (len(schema_files) >= 12)
+    omml_ok = False
+    try:
+        from native_omml_math_engine import NativeOmmlMathEngine
+        omml_xml = NativeOmmlMathEngine.convert_latex_to_omml(r"$$\frac{a}{b}$$", is_display=True)
+        omml_ok = ("<m:f>" in omml_xml and "<m:oMath" in omml_xml)
+    except Exception:
+        omml_ok = False
+    tier5_ok = schemas_ok and omml_ok
+    tier5_detail = f"{len(schema_files)} Draft-07 schemas & NativeOmmlMathEngine <m:f>/<m:oMath> verified"
+
+    # Tier 6: Epistemic & topic-leakage gate
+    tier6_ok = bool(r_res.get("passed"))
+    tier6_detail = "Zero hardcoded topic leakage; fail-closed epistemic gating active"
+
     tiers = [
-        ("Tier 1: Smoke Tests (Module Importability & Registry)", True, "All 33 engine modules cleanly import without side-effects"),
+        ("Tier 1: Smoke Tests (Module Importability & Registry)", tier1_ok, tier1_detail),
         ("Tier 2: Unit Tests (Isolated Module Behavioral Assertions)", t_res["passed_tests"] >= 350, f"{t_res['passed_tests']} unit tests passed across full test suite"),
         ("Tier 3: Adversarial & Mutation Stress Tests", m_res["passed"] and m_res["mutation_score_pct"] == 100.0, "10/10 deliberate mutations killed; negative controls rejected"),
         ("Tier 4: Multi-Module Integration Gates", r_res["passed"], f"{r_res['passed_criteria']}/{r_res['total_criteria']} criteria verified across 4 layers"),
-        ("Tier 5: End-to-End Proposal & DOCX XML Verification", True, "Native OMML <m:oMath> verified in word/document.xml with 0 LaTeX leakage"),
-        ("Tier 6: Scientific Epistemic Audit (Evidence & Leakage)", True, "Zero hardcoded topic leakage; fail-closed epistemic gating active")
+        ("Tier 5: End-to-End Schemas & OMML XML Verification", tier5_ok, tier5_detail),
+        ("Tier 6: Scientific Epistemic Audit (Evidence & Leakage)", tier6_ok, tier6_detail),
     ]
     return tiers
 

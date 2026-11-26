@@ -1,9 +1,10 @@
 ---
 name: citation-claim-verifier
+role: subagent
 description: Post-Draft Citation & Claim-Span Verifier Subagent (inspired by Claude CitationAgent and PaperQA2). Line-by-line verification of cited claims [n] against real PubMed/Europe PMC abstract texts to eliminate hallucinated p-values, IC50 drifts, or model/tissue mismatches.
 tools:
   - read_file
-model: inherit
+  - send_message
 ---
 
 # Citation & Claim-Span Verifier Subagent

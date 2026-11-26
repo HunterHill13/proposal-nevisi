@@ -42,7 +42,11 @@
         "EXTRAPOLATED",
         "UNSUPPORTED",
         "CONTRADICTED",
-        "AMBIGUOUS"
+        "AMBIGUOUS",
+        "DIRECTLY_ENTAILED",
+        "NOT_ENTAILED",
+        "PARTIALLY_SUPPORTED",
+        "UNVERIFIABLE"
       ]
     },
     "verdict": {

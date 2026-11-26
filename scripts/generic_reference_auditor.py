@@ -94,11 +94,11 @@ class LiveDoiCrossrefVerifier:
         if clean_doi in cls._VERIFIED_CACHE:
             return cls._VERIFIED_CACHE[clean_doi]
 
-        url = f"https://api.crossref.org/works/{clean_doi}"
+        url = f"https://api.crossref.org/works/{urllib.parse.quote(clean_doi, safe='')}"
         req = urllib.request.Request(
             url,
             headers={
-                "User-Agent": "Proposal-Nevisi-Crossref-Verifier/11.4 (https://github.com/agent-skills/proposal-nevisi; mailto:compliance@nih-grant.org)"
+                "User-Agent": "Proposal-Nevisi-Crossref-Verifier/14.3 (https://github.com/agent-skills/proposal-nevisi; mailto:compliance@nih-grant.org)"
             }
         )
         ctx = ssl.create_default_context()
@@ -109,9 +109,11 @@ class LiveDoiCrossrefVerifier:
                 title_list = msg.get("title", [])
                 title = title_list[0] if title_list else ""
                 year = None
-                date_parts = msg.get("created", {}).get("date-parts", [[]])[0]
-                if date_parts:
-                    year = date_parts[0]
+                for date_key in ("published-print", "published-online", "issued", "created"):
+                    dp = msg.get(date_key, {}).get("date-parts", [[]])
+                    if dp and dp[0] and dp[0][0]:
+                        year = dp[0][0]
+                        break
                 authors = [a.get("family", "") for a in msg.get("author", [])]
                 journal = msg.get("container-title", [""])[0] if msg.get("container-title") else ""
 
@@ -125,6 +127,10 @@ class LiveDoiCrossrefVerifier:
                 }
                 cls._VERIFIED_CACHE[clean_doi] = record
                 return record
+        except urllib.error.HTTPError as http_err:
+            if http_err.code == 404:
+                return {"doi": clean_doi, "verified": False, "http_status": 404}
+            return None
         except Exception:
             return None
 
@@ -139,6 +145,8 @@ class LiveDoiCrossrefVerifier:
         metadata = cls.verify_doi_online(doi, timeout=timeout)
         if not metadata:
             return {"is_valid": True, "status": "OFFLINE_OR_UNRESOLVED"}
+        if metadata.get("http_status") == 404 or metadata.get("verified") is False:
+            return {"is_valid": False, "status": "DOI_NOT_FOUND_404", "doi": doi}
 
         resolved_title = metadata.get("title", "").strip().lower()
         if not resolved_title:
@@ -1474,7 +1482,7 @@ class GenericReferenceAuditor:
         # Gate 7: EVIDENCE_ROLE, RELATIONSHIP & POLARITY (v8.4 Section 9)
         # ----------------------------------------------------------------------
         evidence_polarity = "SUPPORTS"
-        if has_negative_cytotoxicity or "32329697" in str(record.get("pmid", "")):
+        if has_negative_cytotoxicity:
             evidence_polarity = "LIMITS_INTERPRETATION"
         elif any(k in full_text for k in ["no effect", "did not inhibit", "failed to show", "ineffective", "antagonism", "null result"]):
             evidence_polarity = "CONTRADICTS"
@@ -1786,7 +1794,8 @@ class GenericReferenceAuditor:
         def add_from_axis(axis_list, target_count):
             added = 0
             for item in axis_list:
-                rid = item["record"].get("ref_id", item["record"].get("doi"))
+                rec_item = item["record"]
+                rid = rec_item.get("ref_id") or rec_item.get("pmid") or rec_item.get("doi") or rec_item.get("title")
                 if rid not in selected_ids and len(selected_sc) < max_references:
                     selected_sc.append(item)
                     selected_ids.add(rid)
@@ -1805,7 +1814,8 @@ class GenericReferenceAuditor:
         for sc in scored_candidates:
             if len(selected_sc) >= max_references:
                 break
-            rid = sc["record"].get("ref_id", sc["record"].get("doi"))
+            rec_sc = sc["record"]
+            rid = rec_sc.get("ref_id") or rec_sc.get("pmid") or rec_sc.get("doi") or rec_sc.get("title")
             if rid not in selected_ids:
                 if no_quota_filling and sc.get("score", 0) < 25.0:
                     continue
@@ -2217,8 +2227,8 @@ class StructuredPaperReader:
         coi = record.get("funding_or_coi_declared") or "No conflicting commercial interests declared"
         design = record.get("study_design_type") or record.get("study_design") or "Controlled experimental investigation"
         repro = record.get("reproducibility_parameters") or {
-            "replicates": "Triplicate biological determinations (n=3)",
-            "temperature": "37°C humidified atmosphere (5% CO2)"
+            "replicates": "NOT_REPORTED",
+            "temperature": "NOT_REPORTED"
         }
         prov = title[:120]
 
@@ -3076,7 +3086,8 @@ class CanonicalPaperEvidenceRecord:
         text_full = (str(findings) + " " + str(paper_record.get("abstract", "")) + " " + str(paper_record.get("results_text", ""))).lower()
         neg_markers = [
             "no significant", "p >= 0.05", "p > 0.05", "failed to inhibit", "no effect",
-            "ineffective", "antagonism", "toxicity", "inert", "did not inhibit",
+            "ineffective", "antagonism", "dose-limiting toxicity", "systemic toxicity",
+            "off-target toxicity", "inert", "did not inhibit",
             "did not alter", "no difference", "null result", "antagonistic"
         ]
         detected_neg = [m for m in neg_markers if m in text_full]
@@ -3674,7 +3685,15 @@ class EvidenceDrivenParagraphBuilder:
         study_design_val = canonical["study_design"]["value"]
         is_landmark = study_design_val == "METHODOLOGICAL_LANDMARK" or study_record.get("is_methodological_landmark", False)
 
-        if is_landmark or "median effect" in bib["title"].lower() or "chou" in lead_author.lower():
+        if "mosmann" in lead_author.lower() or "tetrazolium" in bib["title"].lower():
+            return (
+                f"**{lead_author} ({year})** در مطالعه شاخص متدولوژیک خود [{cnum}]، "
+                f"روش رنگ‌سنجی سریع احیای نمک تترازولیوم را جهت سنجش بقا و سمیت سلولی ابداع نمود. "
+                f"این سنجش استاندارد طلایی ارزیابی زیستایی سلول و برآورد غلظت بازدارنده ۵۰ درصد (IC50) به شمار می‌رود "
+                f"و در طرح جاری جهت سنجش بقای سلولی مورد بهره‌برداری قرار می‌گیرد [{cnum}]."
+            )
+
+        if "median effect" in bib["title"].lower() or "chou" in lead_author.lower():
             return (
                 f"**{lead_author} و همکاران ({year})** در مطالعه مرجع روش‌شناختی خود [{cnum}]، "
                 f"مبانی نظری، طراحی تجربی و شبیه‌سازی برهم‌کنش‌های دارویی را بر پایه معادله اثر میانه تدوین نمودند. "
@@ -3682,12 +3701,10 @@ class EvidenceDrivenParagraphBuilder:
                 f"این چارچوب مبنای ارزیابی برهم‌کنش فارماکولوژیک مداخله‌ها در این پژوهش قرار می‌گیرد [{cnum}]."
             )
 
-        if is_landmark or "mosmann" in lead_author.lower() or "tetrazolium" in bib["title"].lower():
+        if is_landmark:
             return (
-                f"**{lead_author} ({year})** در مطالعه شاخص متدولوژیک خود [{cnum}]، "
-                f"روش رنگ‌سنجی سریع احیای نمک تترازولیوم را جهت سنجش بقا و سمیت سلولی ابداع نمود. "
-                f"این سنجش استاندارد طلایی ارزیابی زیستایی سلول و برآورد غلظت بازدارنده ۵۰ درصد (IC50) به شمار می‌رود "
-                f"و در طرح جاری جهت سنجش بقای سلولی مورد بهره‌برداری قرار می‌گیرد [{cnum}]."
+                f"**{lead_author} و همکاران ({year})** در مطالعه شاخص روش‌شناختی خود [{cnum}]، "
+                f"چارچوب استاندارد ارزیابی و گزارش‌دهی معتبر در این حوزه پژوهشی را تبیین نموده‌اند که مبنای متدولوژیک طراحی و سنجش در طرح جاری قرار می‌گیرد [{cnum}]."
             )
 
         # Preclinical or Clinical Study Narrative

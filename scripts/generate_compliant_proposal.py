@@ -19,8 +19,6 @@ import argparse
 import re
 from typing import Dict, List, Any, Optional
 
-sys.stdout.reconfigure(encoding='utf-8')
-
 # Import core generic engines
 try:
     from docx_builder import DocxBuilder
@@ -1599,7 +1597,7 @@ class ProposalGenerator:
                     )
                 elif is_diagnostic:
                     sec_27 = (
-                        "۱. طراحی پروتکل منطبق بر STARD 2015 و ورود متوالی بیماران مشکوک ($n = 725$).\n"
+                        "۱. طراحی پروتکل منطبق بر STARD 2015 و ورود متوالی بیماران مشکوک ($n = 727$).\n"
                         "۲. اجرای مستقل و کور آزمون شاخص و استاندارد طلایی مرجع.\n"
                         "۳. ترسیم جدول ۲×۲، منحنی ROC و تعیین نقطه برش بهینه با شاخص یودن."
                     )
@@ -1851,7 +1849,7 @@ def main():
         if os.path.exists(default_benchmark):
             fixture_path = default_benchmark
         else:
-            fixture_path = os.path.join(base_dir, "tests", "fixtures", "oncology_lupeol_ndv", "fixture_data.json")
+            fixture_path = os.path.join(base_dir, "tests", "fixtures", "oncology_preclinical_corpus", "AUTHENTIC_PUBMED_CORPUS.json")
 
     with open(fixture_path, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -1861,8 +1859,8 @@ def main():
     if args.burstiness_target:
         data["burstiness_target"] = args.burstiness_target
 
-    md_out = args.output_md or os.path.join(base_dir, "proposal", "MEDICAL_PROPOSAL_LUPEOL_NDV.md")
-    docx_out = args.output_docx or os.path.join(base_dir, "proposal", "MEDICAL_PROPOSAL_LUPEOL_NDV.docx")
+    md_out = args.output_md or os.path.join(base_dir, "proposal", "PROPOSAL_DRAFT.md")
+    docx_out = args.output_docx or os.path.join(base_dir, "proposal", "PROPOSAL_DRAFT.docx")
 
     res = ProposalGenerator.generate_and_save(data, md_out, docx_out)
     print("Proposal Generation Status:", res["status"])

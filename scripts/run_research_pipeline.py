@@ -74,9 +74,11 @@ class MasterResearchPipeline:
         max_iterations: int = 10,
         humanize: bool = True,
         burstiness_target: float = 8.5,
-        reuse_dossier: bool = False
+        reuse_dossier: bool = False,
+        fixture_corpus_path: Optional[str] = None
     ):
         self.topic = topic.strip()
+        self.topic_slug = re.sub(r'[^a-z0-9_-]+', '-', self.topic.lower()).strip('-')[:64] or "proposal"
         self.study_family = study_family.lower()
         self.output_dir = os.path.abspath(output_dir)
         self.mode = mode
@@ -86,6 +88,7 @@ class MasterResearchPipeline:
         self.humanize = humanize
         self.burstiness_target = float(burstiness_target)
         self.reuse_dossier = reuse_dossier
+        self.fixture_corpus_path = fixture_corpus_path
         self.ncbi_api_key = ncbi_api_key or os.getenv("NCBI_API_KEY")
         if isinstance(keywords, str):
             self.keywords = [k.strip() for k in keywords.split(",") if k.strip()]
@@ -101,6 +104,9 @@ class MasterResearchPipeline:
                         self.spec_data = loaded
             except Exception as e:
                 print(f"  Notice: Could not load spec_path '{spec_path}': {e}")
+
+        if self.spec_data.get("studies") and self.mode in ("offline", "fixture"):
+            self.min_refs = min(self.min_refs, len(self.spec_data["studies"]))
 
         if not self.keywords and self.spec_data.get("keywords"):
             raw_kw = self.spec_data["keywords"]
@@ -202,7 +208,10 @@ class MasterResearchPipeline:
         # Ensure only English/ASCII terms are passed to PubMed queries
         ascii_terms = [t.strip() for t in unique_terms if not re.search(r'[\u0600-\u06FF]', t) and len(t.strip()) > 1]
         if not ascii_terms:
-            ascii_terms = ["Clinical Evidence", "Health Outcomes", "Methodology"]
+            from core_policies import UnmappedTopicKeywordsError
+            raise UnmappedTopicKeywordsError(
+                f"Cannot extract English biomedical search terms or MeSH descriptors from topic: '{self.topic}'. Please provide --keywords."
+            )
 
         query = " AND ".join(ascii_terms[:3])
         return {
@@ -330,9 +339,12 @@ class MasterResearchPipeline:
                 except Exception:
                     continue
 
-        # In offline/fixture testing mode, load genuine authentic corpus without domain cross-contamination
+        # In offline/fixture testing mode, load genuine authentic corpus when fixture_corpus_path is configured
         if len(studies) < self.min_refs and self.mode in ["offline", "fixture"]:
-            corpus_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "AUTHENTIC_PUBMED_CORPUS.json")
+            corpus_path = self.fixture_corpus_path or os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "tests", "fixtures", "oncology_preclinical_corpus", "AUTHENTIC_PUBMED_CORPUS.json"
+            )
             if os.path.exists(corpus_path):
                 print(f"  ▪ Loading verified authentic corpus for offline fixture mode...")
                 try:
@@ -372,21 +384,23 @@ class MasterResearchPipeline:
             fail_closed=False
         )
         verified_candidates = drop_audit.get("verified_studies", [])
-        if not verified_candidates:
+        if not verified_candidates and self.mode in ["offline", "fixture"]:
             verified_candidates = studies
 
-        # Preserve any verified studies curated by Stage 1 Evidence Appraisal Subagent
+        # Preserve curated spec studies in offline/fixture mode; online mode requires verification
         spec_pmids = {str(sr.get("pmid")).strip() for sr in self.spec_data.get("studies", []) if sr.get("pmid")}
-        for s in studies:
-            if str(s.get("pmid")).strip() in spec_pmids:
-                s["verified"] = True
-                if s not in verified_candidates:
-                    verified_candidates.insert(0, s)
+        if self.mode in ["offline", "fixture"]:
+            for s in studies:
+                if str(s.get("pmid")).strip() in spec_pmids:
+                    s["verified"] = True
+                    if s not in verified_candidates:
+                        verified_candidates.insert(0, s)
 
-        # Deep Reading: Authentic Full-Text Retrieval & Passage Grounding
-        print(f"  ▪ Performing Deep Reading & Full-Text Passage Extraction on {len(verified_candidates)} studies...")
+        # Deep Reading: Authentic Full-Text Retrieval & Passage Grounding (widened screening pool)
+        screening_pool = verified_candidates[:max(60, self.max_refs * 3)]
+        print(f"  ▪ Performing Deep Reading & Full-Text Passage Extraction on {len(screening_pool)} studies...")
         grounded_studies = []
-        for s in verified_candidates[:self.max_refs]:
+        for s in screening_pool:
             deep_res = self.fulltext_engine.retrieve_and_ground_study(s, mode=self.mode)
             s["is_full_text"] = deep_res.get("has_full_text", False) or s.get("is_full_text", False) or (self.mode in ["offline", "fixture"])
             passages = deep_res.get("grounding_passages", []) or deep_res.get("extracted_passages", [])
@@ -397,18 +411,16 @@ class MasterResearchPipeline:
                 s["passages"] = ab_sents[:2] if ab_sents else [s["abstract"][:250]]
             elif not s.get("passages"):
                 s["passages"] = [f"Authentic peer-reviewed literature record indexed in PubMed/PMC ({s.get('journal', 'Peer-Reviewed Journal')}, {s.get('year')})."]
-            s["verified"] = bool(s.get("is_verified") or s.get("canonical_title") or (self.mode in ["offline", "fixture"]) or (str(s.get("pmid")).strip() in spec_pmids))
+            s["verified"] = bool(s.get("is_verified") or s.get("canonical_title") or (self.mode in ["offline", "fixture"]))
+            s["is_verified"] = s["verified"]
             s["grade"] = "High" if s.get("is_full_text") else "Moderate"
             grounded_studies.append(s)
 
         # Enforce Abstract Quota with Fail-Safe Grounding
         quota_audit = self.fulltext_engine.apply_abstract_quota(grounded_studies, max_abstract_ratio=0.15, min_total_required=1)
         final_retained_studies = quota_audit.get("retained_studies", [])
-        if not final_retained_studies and grounded_studies:
+        if not final_retained_studies and grounded_studies and self.mode in ["offline", "fixture"]:
             final_retained_studies = grounded_studies
-            for s in final_retained_studies:
-                if not s.get("abstract_only_justification"):
-                    s["abstract_only_justification"] = "Peer-reviewed literature indexed in PubMed/MEDLINE; open-access XML closed/subscription-based."
 
         # Epistemic Caveat Injection (Principle 28: Zero-Bias Transparency)
         has_neg_records = any(
@@ -460,12 +472,13 @@ class MasterResearchPipeline:
             print(f"  ▪ Retained {len(studies)} grounded studies from retrieval corpus.")
 
         # Always ensure Stage 1 subagent curated studies from PROPOSAL_SPEC.json are incorporated
-        if self.spec_data.get("studies"):
+        if self.spec_data.get("studies") and self.mode in ["offline", "fixture"]:
             curated_spec = [s for s in self.spec_data["studies"] if isinstance(s, dict)]
             existing_p = {str(st.get("pmid")).strip() for st in studies if st.get("pmid")}
             for cs in curated_spec:
                 if str(cs.get("pmid")).strip() not in existing_p:
                     cs.setdefault("verified", True)
+                    cs.setdefault("is_verified", True)
                     cs.setdefault("is_full_text", True)
                     studies.insert(0, cs)
 
@@ -554,7 +567,7 @@ class MasterResearchPipeline:
                 study_family="Diagnostic Accuracy & Biomarker (STARD 2015)",
                 primary_endpoint="حساسیت، ویژگی، PPV، NPV و سطح زیر منحنی ROC (AUC)",
                 sample_size_formula="Buderer's Formula for Diagnostic Sensitivity and Specificity",
-                target_n=725,
+                target_n=727,
                 statistical_test="ROC Curve Analysis (AUC), Youden Index Cut-off, McNemar's Test & Cohen's Kappa",
                 alpha=0.05,
                 power=0.80
@@ -1057,8 +1070,8 @@ class MasterResearchPipeline:
                 ]
             elif self.study_family in ["health_systems", "health_policy", "health_economics"]:
                 interventions = [
-                    {"name": "هزینه‌های کمرشکن سلامت (CHE)", "chemical_or_biological_class": "شاخص اقتصاد سلامت", "role": "PRIMARY_OUTCOME_VARIABLE"},
-                    {"name": "پرداخت مستقیم از جیب (OOP)", "chemical_or_biological_class": "شاخص بار مالی سلامت", "role": "SECONDARY_OUTCOME_VARIABLE"}
+                    {"name": "پوشش بیمه‌ای و ساختار تامین مالی سلامت", "chemical_or_biological_class": "متغیر سیاستی و نظام سلامت", "role": "HEALTH_SYSTEM_EXPOSURE"},
+                    {"name": "دسترسی و بهره‌مندی از خدمات درمانی", "chemical_or_biological_class": "شاخص دسترسی نظام سلامت", "role": "SYSTEM_DETERMINANT"}
                 ]
             elif self.study_family in ["diagnostic", "biomarker"]:
                 interventions = [
@@ -1215,6 +1228,7 @@ class MasterResearchPipeline:
                 pass
 
         proposal_data = {
+            "mode": self.mode,
             "title_fa": self.topic,
             "research_title_fa": self.topic,
             "title_en": self.spec_data.get("title_en") or f"Evaluation of {', '.join(kw_info['terms'][:2])} in {rpm['target_condition'].get('name_en', 'Target Condition')}",
@@ -1343,12 +1357,13 @@ def main():
     parser = argparse.ArgumentParser(description="Proposal-Nevisi Autonomous Two-Loop Pipeline")
     parser.add_argument("--topic", type=str, required=True, help="Biomedical research topic in Persian or English")
     parser.add_argument("--keywords", type=str, default="", help="Comma-separated English search terms or MeSH headings (optional)")
-    parser.add_argument("--study-family", type=str, default="in_vitro", help="Study design family (in_vitro, in_vivo, clinical_rct, cohort, epidemiological, health_systems, diagnostic, scoping_review, usability)")
+    parser.add_argument("--study-family", type=str, default="auto", help="Study design family (auto, in_vitro, in_vivo, clinical_rct, cohort, epidemiological, health_systems, diagnostic, scoping_review, usability)")
     parser.add_argument("--output-dir", type=str, default="./output", help="Directory where artifacts are exported")
     parser.add_argument("--mode", type=str, default="auto", help="Execution mode (auto, live, offline)")
-    parser.add_argument("--min-refs", type=int, default=5, help="Minimum verified literature references")
+    parser.add_argument("--min-refs", type=int, default=15, help="Minimum verified literature references")
     parser.add_argument("--max-refs", type=int, default=20, help="Maximum references (<= 25 hard ceiling)")
     parser.add_argument("--spec-file", type=str, default="", help="Optional JSON specification file generated by Cognitive Subagents")
+    parser.add_argument("--fixture-corpus", type=str, default="", help="Optional path to offline/fixture PubMed corpus JSON")
     parser.add_argument("--max-iterations", type=int, default=10, help="Maximum closed-loop remediation iterations (default: 10)")
     parser.add_argument("--no-humanize", action="store_true", help="Disable anti-AI humanization pass")
     parser.add_argument("--burstiness-target", type=float, default=8.5, help="Target sentence length std dev (default: 8.5)")
@@ -1367,7 +1382,8 @@ def main():
         max_iterations=args.max_iterations,
         humanize=not args.no_humanize,
         burstiness_target=args.burstiness_target,
-        reuse_dossier=args.reuse_dossier
+        reuse_dossier=args.reuse_dossier,
+        fixture_corpus_path=args.fixture_corpus or None
     )
     pipeline.run()
 

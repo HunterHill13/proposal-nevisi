@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Externalized cell line lexicon for topic-agnostic in vitro model detection without hardcoding cell lines inside Python scripts.",
+  "cell_lines": [
+    "A549", "MCF-7", "MDA-MB-231", "HeLa", "HepG2", "4T1", "MRC-5", "HEK293", "HEK293T",
+    "HCT116", "HT-29", "SW480", "PC-3", "LNCaP", "DU145", "U87", "U251", "SKOV-3",
+    "B16-F10", "PANC-1", "MIA PaCa-2", "HL-60", "K562", "THP-1", "RAW 264.7", "Vero",
+    "MKN-45", "AGS", "SH-SY5Y", "Caco-2", "NIH/3T3", "CHO-K1"
+  ],
+  "catalog_patterns": [
+    "RRID:CVCL_[A-Za-z0-9]+",
+    "ATCC\\s+[A-Z]{2,4}-[0-9]+",
+    "ECACC\\s+[0-9]+"
+  ]
+}

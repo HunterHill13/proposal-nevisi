@@ -130,7 +130,8 @@
         "COMPOUND_DERIVATIVE",
         "COMPOUND_ANALOG",
         "CONTAINING_EXTRACT",
-        "UNKNOWN_IDENTITY"
+        "UNKNOWN_IDENTITY",
+        "NOT_APPLICABLE"
       ]
     },
     "viral_platform_identity": {

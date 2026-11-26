@@ -123,11 +123,16 @@ class TemporalKnowledgeGraph:
         clean_pmid = str(pmid).strip() if pmid else None
         node_id = f"PMID:{clean_pmid}" if clean_pmid else (f"DOI:{doi.strip()}" if doi else f"WORK:{len(self.papers)+1}")
 
+        if isinstance(authors, list):
+            authors_str = ", ".join(str(a).strip() for a in authors if a)
+        else:
+            authors_str = str(authors or "").strip()
+
         epoch = self.determine_epoch(year, citation_count)
         node = TemporalPaperNode(
             node_id=node_id,
             title=title.strip(),
-            authors=authors.strip(),
+            authors=authors_str,
             year=year,
             epoch=epoch,
             journal=journal.strip(),
@@ -284,7 +289,7 @@ class TemporalKnowledgeGraph:
         graph_years = {p.year for p in self.papers.values()}
         unmatched_years = [y for y in year_refs if int(y) not in graph_years and int(y) > 2000]
 
-        is_grounded = len(unmatched_pmids) == 0
+        is_grounded = (len(unmatched_pmids) == 0 and len(unmatched_years) == 0)
         return {
             "is_grounded": is_grounded,
             "unmatched_pmids": unmatched_pmids,
