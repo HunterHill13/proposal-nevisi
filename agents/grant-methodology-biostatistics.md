@@ -44,6 +44,7 @@ Where `<archetype>` is one of the 8 supported CLI modes (7 canonical archetypes 
 * `in_vitro` (Factorial ANOVA replicate designs, triplicate plate bioassays)
 * `diagnostic` (Buderer's formula with sensitivity, specificity, prevalence, and precision)
 * `scoping_review` (PRISMA-ScR / JBI search comprehensiveness across $\ge 3$ international databases and evidence saturation; omits Cochran formulas, $\alpha$, and power $1-\beta$)
+* `narrative_review` (SANRA narrative quality synthesis, structured search & dual-path basic-science/clinical evidence integration; omits Cochran formulas, $\alpha$, and power $1-\beta$)
 * `usability` (Nielsen-Landauer problem discovery model $1-(1-L)^n$ and SUS scale)
 
 If the study family does not match one of these supported archetypes, the validator returns `UNVERIFIED`, requiring explicit diagnostic justification.
@@ -56,7 +57,8 @@ If the study family does not match one of these supported archetypes, the valida
    - For interventional, observational, animal, and diagnostic archetypes: verifies explicit declaration of Type I error ($\alpha = 0.05$), statistical power ($1 - \beta \ge 0.80$), and expected effect size/variance.
    - For population surveys: verifies Cochran formula ($n_0 = \frac{z^2 p q}{d^2}$) with conditional cluster design effect ($\text{DEFF} \ge 1.5$ when cluster/multistage sampling is used, or $1.0$ for simple random sampling) and attrition buffer ($10\%$).
    - For animal/in vitro studies: verifies Mead's degrees of freedom ($10 \le E \le 20$) and factorial power separation.
-   - For `scoping_review`: verifies PRISMA-ScR / JBI PCC search comprehensiveness and explicit omission of Cochrane RoB-2 / Cochran inference / inferential $\alpha$ & power; flags erroneous injection of $\alpha/\beta$ formulas.
+   - For `scoping_review` / `narrative_review`: verifies PRISMA-ScR / JBI PCC or SANRA quality framework and explicit omission of Cochran inference / inferential $\alpha$ & power; flags erroneous injection of $\alpha/\beta$ formulas.
+   - **Cross-Modality Unit & Scale Commensurability:** Verify that comparative efficacy, dosing, or safety claims never compare raw numbers across incommensurable physical dimensions (e.g., mass dose vs viral particle/infectious titer vs molar concentration) without explicit potency or bioequivalence normalization.
 
 2. **Experimental Controls & Blinding:**
    - Preclinical/Cellular: mandates vehicle control (e.g., DMSO $< 0.1\%$) and cell-free blank interference controls.

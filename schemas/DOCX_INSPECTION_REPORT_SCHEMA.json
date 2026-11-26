@@ -88,6 +88,12 @@
     "all_rows_have_cantSplit": {
       "type": "boolean"
     },
+    "premature_approval_terms_detected": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "first_page_header_suppressed": {
       "type": "boolean"
     },

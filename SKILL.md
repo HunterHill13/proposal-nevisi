@@ -1,10 +1,10 @@
 ---
 name: proposal-nevisi
-description: Autonomous Medical Research Proposal Writing Engine (v14.3.1) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
-version: 14.3.1
+description: Autonomous Medical Research Proposal Writing Engine (v14.3.2) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
+version: 14.3.2
 ---
 
-# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.1)
+# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.2)
 
 `proposal-nevisi` is an autonomous scientific engineering skill designed to generate publication-grade, evidence-grounded medical research proposals adhering to the 28 canonical sections of the Iranian Ministry of Health (*Pajooheshyar*) portal.
 
@@ -103,6 +103,7 @@ The unverified draft is evaluated by 7 specialized zero-context subagent reviewe
 - If deficiencies exist: The agent performs up to 2 targeted surgical self-repair cycles (`5` outer audit return cycles max).
 
 ### Creative Gate 2: Release & Delivery
+Before releasing artifacts, enforce the **Zero-Skip Post-Edit Check** after any edit to prose (Sections 2, 3, 4, or beyond): re-run Vancouver monotonic order (`check_vancouver_monotonic_order`), enumeration count consistency (`check_enumeration_count_consistency`), and verify `DOCX_INSPECTION_REPORT.json` (`cover_metadata_summary`, `cover_truncated_fields == []`, `premature_approval_terms_detected == []`) plus rendered cover-table text.
 Deliver the verified artifacts in `output/[topic_slug]/`:
 - `proposal.docx`: Official Word document with native OMML formulas.
 - `proposal.md`: Markdown proposal manuscript.
@@ -119,7 +120,7 @@ Deliver the verified artifacts in `output/[topic_slug]/`:
 | `docx_builder.py` | Official Word (.docx) compiler with dynamic cover metadata, Pajooheshyar stylesheet, Dubai font, and table formatting. |
 | `native_omml_math_engine.py` | Converts LaTeX math expressions into native Office Math Markup Language (`<m:oMath>`, `<m:f>`, `<m:rad>`). |
 | `verify_biostatistics.py` | Parametrically verifies sample size equations across all 7 canonical archetypes + usability (including PRISMA-ScR/JBI evidence saturation); fails closed as `UNVERIFIED` on unknown designs. |
-| `mesh_query_expander.py` | Maps clinical keywords across 119 standardized MeSH descriptors in 19 biomedical & health-systems branches (`<= 3` top-level `AND` blocks). |
+| `mesh_query_expander.py` | Maps clinical keywords across 119 standardized MeSH descriptors in 19 biomedical & health-systems branches (`<= 3` top-level `AND` blocks), plus 2-block foundational complementary queries & Boolean set-inclusion auditing (`audit_boolean_set_inclusion`) for hybrid basic-science/clinical reviews. |
 | `generic_search_planner.py` | Formulates balanced, multi-database search queries with dynamic time windows. |
 | `generic_claim_entailment_engine.py` | Evaluates factual entailment between cited claims and retrieved abstracts. |
 | `citation_graph_engine.py` | Constructs directed citation networks and exports interactive Cytoscape HTML visualizers. |

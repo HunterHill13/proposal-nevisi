@@ -512,3 +512,115 @@ class EvidenceRoleClaimBindingGate:
             "error_messages": [v.message_fa for v in all_violations]
         }
 
+
+def check_vancouver_monotonic_order(raw_text: str) -> Dict[str, Any]:
+    """
+    Post-edit Vancouver monotonic order validator (excludes Section 28 bibliography).
+    Flags out-of-order first appearances (e.g., [19] before [17, 18]) or skipped numbers.
+    """
+    body = re.split(r'^#{1,3}\s*(?:۲۸|28)\.', raw_text, maxsplit=1, flags=re.MULTILINE)[0]
+    seen_order: List[int] = []
+    violations: List[Dict[str, Any]] = []
+
+    for match in re.finditer(r'\[([0-9۰-۹,\s\-–]+)\]', body):
+        raw_inner = match.group(1).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
+        nums: List[int] = []
+        for part in raw_inner.split(","):
+            part = part.strip()
+            range_m = re.match(r'^(\d+)\s*[\-–]\s*(\d+)$', part)
+            if range_m:
+                start_n, end_n = int(range_m.group(1)), int(range_m.group(2))
+                if start_n <= end_n and (end_n - start_n) <= 50:
+                    nums.extend(range(start_n, end_n + 1))
+            elif part.isdigit():
+                nums.append(int(part))
+
+        for val in nums:
+            if val not in seen_order:
+                expected = len(seen_order) + 1
+                if val != expected:
+                    start_idx = max(0, match.start() - 35)
+                    end_idx = min(len(body), match.end() + 35)
+                    violations.append({
+                        "citation": val,
+                        "expected": expected,
+                        "marker": match.group(0),
+                        "context": body[start_idx:end_idx].replace("\n", " ").strip(),
+                    })
+                seen_order.append(val)
+
+    return {
+        "is_monotonic": len(violations) == 0,
+        "violations_count": len(violations),
+        "violations": violations,
+        "first_appearance_order": seen_order,
+    }
+
+
+_COUNT_WORD_MAP = {
+    "دو": 2, "۲": 2, "2": 2, "two": 2,
+    "سه": 3, "۳": 3, "3": 3, "three": 3,
+    "چهار": 4, "۴": 4, "4": 4, "four": 4,
+    "پنج": 5, "۵": 5, "5": 5, "five": 5,
+    "شش": 6, "۶": 6, "6": 6, "six": 6,
+    "هفت": 7, "۷": 7, "7": 7, "seven": 7,
+    "هشت": 8, "۸": 8, "8": 8, "eight": 8,
+}
+
+_DECLARED_LIST_RE = re.compile(
+    r'(?:^|\s)(دو|سه|چهار|پنج|شش|هفت|هشت|[۲-۸]|[2-8]|two|three|four|five|six|seven|eight)\s+'
+    r'(?:چالش|محدودیت|محور|هدف|گام|مرحله|عامل|دلیل|مورد|شاخص|سوال|پرسش|فرضیه|راهکار|مزیت|نکته|بخش|'
+    r'challenges|limitations|axes|objectives|steps|phases|factors|reasons|items|criteria|questions|hypotheses|mechanisms|advantages)\b[^\n:]*:\s*$',
+    re.IGNORECASE,
+)
+_LIST_ITEM_RE = re.compile(r'^(?:[-*•▪]|\d+[.)]|[۰-۹]+[.)])\s+\S+')
+
+
+def check_enumeration_count_consistency(raw_text: str) -> Dict[str, Any]:
+    """
+    Post-edit enumeration consistency validator.
+    Detects explicit count declarations ending with ':' (e.g., 'چهار چالش:')
+    whose immediately following list contains a different number of items.
+    """
+    lines = raw_text.splitlines()
+    mismatches: List[Dict[str, Any]] = []
+    i = 0
+    while i < len(lines):
+        line_clean = lines[i].replace("**", "").strip()
+        m = _DECLARED_LIST_RE.search(line_clean)
+        if m:
+            declared = _COUNT_WORD_MAP.get(m.group(1).lower())
+            if declared:
+                j = i + 1
+                actual_count = 0
+                while j < len(lines):
+                    nxt = lines[j].strip()
+                    if not nxt:
+                        j += 1
+                        continue
+                    if nxt.startswith("#"):
+                        break
+                    if _LIST_ITEM_RE.match(nxt):
+                        actual_count += 1
+                        j += 1
+                    elif actual_count > 0:
+                        break
+                    else:
+                        break
+                if actual_count >= 2 and actual_count != declared:
+                    mismatches.append({
+                        "line_number": i + 1,
+                        "declaration": line_clean[:120],
+                        "declared_count": declared,
+                        "actual_count": actual_count,
+                    })
+                i = j
+                continue
+        i += 1
+
+    return {
+        "is_consistent": len(mismatches) == 0,
+        "mismatches_count": len(mismatches),
+        "mismatches": mismatches,
+    }
+

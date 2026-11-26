@@ -587,7 +587,7 @@ def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
         domain_label = "علوم پزشکی، بالینی و بهداشت عمومی"
 
     sec16 = sections.get(16, "")
-    study_location = "مرکز تحقیقات و واحدهای مجری مصوب دانشگاه علوم پزشکی"
+    study_location = "مرکز تحقیقات و واحدهای مجری دانشگاه علوم پزشکی"
     if sec16:
         for loc_line in sec16.splitlines():
             clean_loc = re.sub(r'^[*▪•\-\s]+', '', loc_line).replace("**", "").strip()
@@ -605,7 +605,7 @@ def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
     return {
         "fa_title": fa_title,
         "english_title": en_title,
-        "project_category": "طرح تحقیقاتی مصوب دانشگاهی",
+        "project_category": "پیشنهاد طرح پژوهشی دانشگاهی",
         "archetype_key": archetype,
         "archetype_label": arch_info["archetype_label"],
         "domain_label": domain_label,
@@ -642,7 +642,7 @@ def render_official_cover_page(
 
     p_form = doc.add_paragraph()
     apply_rtl_center(p_form, space_before=0, space_after=6)
-    add_r(p_form, "فرم رسمی طرح پژوهشی مصوب (پروپوزال تحقیقاتی ۲۸ بخشی)", font_name="Dubai", size_pt=10.5, bold=True, color_rgb=(0x74, 0x2A, 0x2A))
+    add_r(p_form, "فرم رسمی پیشنهاد طرح پژوهشی (پروپوزال تحقیقاتی ۲۸ بخشی)", font_name="Dubai", size_pt=10.5, bold=True, color_rgb=(0x74, 0x2A, 0x2A))
 
     t_box = doc.add_table(rows=1, cols=1)
     t_box.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -657,7 +657,7 @@ def render_official_cover_page(
 
     pt1 = cell_t.paragraphs[0]
     apply_rtl_center(pt1, space_before=2, space_after=2)
-    add_r(pt1, "عنوان رسمی طرح پژوهشی مصوب", font_name="Dubai", size_pt=10.5, bold=True, color_rgb=(0x0D, 0x5C, 0x75))
+    add_r(pt1, "عنوان رسمی پیشنهاد طرح پژوهشی", font_name="Dubai", size_pt=10.5, bold=True, color_rgb=(0x0D, 0x5C, 0x75))
 
     pt2 = cell_t.add_paragraph()
     apply_rtl_center(pt2, space_before=2, space_after=4)
@@ -674,12 +674,12 @@ def render_official_cover_page(
     apply_rtl_right(p_thdr, space_before=8, space_after=4)
     add_r(p_thdr, "مشخصات و متادیتای ساختاری طرح در سامانه پژوهشیار:", font_name="Dubai", size_pt=10, bold=True, color_rgb=(0x1A, 0x36, 0x5D))
 
-    meta_headers = ["شاخص متدولوژیک و اجرایی", "مشخصات و استاندارد مصوب طرح"]
+    meta_headers = ["شاخص متدولوژیک و اجرایی", "مشخصات و استاندارد پیشنهاد طرح"]
     meta_rows = [
-        ["نوع طرح پژوهشی", meta.get("project_category", "طرح تحقیقاتی مصوب دانشگاهی")],
+        ["نوع طرح پژوهشی", meta.get("project_category", "پیشنهاد طرح پژوهشی دانشگاهی")],
         ["کهن‌الگوی متدولوژیک", meta.get("archetype_label", _ARCHETYPE_COVER_MAP["unknown"]["archetype_label"])],
         ["حوزه تخصصی و گرایش", meta.get("domain_label", "علوم پزشکی، بالینی و بهداشت عمومی")],
-        ["محل اجرای مصوب", meta.get("study_location", "مرکز تحقیقات و واحدهای مجری مصوب دانشگاه علوم پزشکی")],
+        ["محل اجرای پژوهش", meta.get("study_location", "مرکز تحقیقات و واحدهای مجری دانشگاه علوم پزشکی")],
         ["چارچوب ارزیابی نقادانه", meta.get("appraisal_framework", _ARCHETYPE_COVER_MAP["unknown"]["appraisal_framework"])],
         ["تعداد بخش‌های رسمی", meta.get("sections_count_label", "دقیقاً ۲۸ بخش کامل منطبق بر آخرین شیوه‌نامه مصوب وزارت بهداشت")]
     ]
@@ -730,7 +730,7 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
 
         hp = s.header.paragraphs[0]
         apply_rtl_right(hp, space_before=0, space_after=0)
-        add_r(hp, "پروپوزال طرح پژوهشی مصوب دانشگاهی | شیوه‌نامه رسمی وزارت بهداشت", font_name=font_name, size_pt=8.5, color_rgb=(0x71, 0x80, 0x96))
+        add_r(hp, "پیشنهاد طرح پژوهشی دانشگاهی | شیوه‌نامه رسمی وزارت بهداشت", font_name=font_name, size_pt=8.5, color_rgb=(0x71, 0x80, 0x96))
 
         fp = s.footer.paragraphs[0]
         apply_rtl_center(fp, space_before=0, space_after=0)
@@ -1098,6 +1098,23 @@ class DocxBuilder:
                 if cover_metadata_summary:
                     break
 
+        premature_approval_re = re.compile(
+            r"(?:طرح\s+(?:پژوهشی|تحقیقاتی)\s+مصوب|محل\s+اجرای\s+مصوب|استاندارد\s+مصوب\s+طرح)"
+        )
+        premature_approval_terms_detected: List[str] = []
+        for p in doc.paragraphs[:20]:
+            for m in premature_approval_re.findall(p.text):
+                if m not in premature_approval_terms_detected:
+                    premature_approval_terms_detected.append(m)
+        for s in doc.sections:
+            for m in premature_approval_re.findall(s.header.paragraphs[0].text if s.header.paragraphs else ""):
+                if m not in premature_approval_terms_detected:
+                    premature_approval_terms_detected.append(m)
+        for k_txt, v_txt in cover_metadata_summary.items():
+            for m in premature_approval_re.findall(f"{k_txt} {v_txt}"):
+                if m not in premature_approval_terms_detected:
+                    premature_approval_terms_detected.append(m)
+
         is_28_section = (max(h1_numbers) > 14) if h1_numbers else False
         if is_28_section:
             sections_present = len(h1_headings) >= 28
@@ -1150,6 +1167,7 @@ class DocxBuilder:
             "cover_page_present": cover_page_present,
             "cover_metadata_summary": cover_metadata_summary,
             "cover_truncated_fields": cover_truncated_fields,
+            "premature_approval_terms_detected": premature_approval_terms_detected,
             "font_verified": has_expected_font,
             "hard_05_pass": hard_05_pass,
             "hard_07_pass": hard_07_pass,

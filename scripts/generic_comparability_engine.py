@@ -8,6 +8,7 @@ without forcing a single rigid checklist.
 """
 
 import json
+import re
 from typing import Dict, List, Any, Optional
 
 DESIGN_DIMENSION_MAP = {
@@ -97,10 +98,20 @@ class GenericComparabilityEngine:
                 status = "MATCH"
                 impact = "High direct concordance"
             else:
-                # Basic divergence heuristic
-                status = "MINOR_DIFFERENCE"
-                minor_differences += 1
-                impact = f"Variation noted: {val_a} vs {val_b}"
+                # Check dimensional unit commensurability on dosing/exposure attributes
+                unit_check = (
+                    cls.evaluate_unit_comparability(val_a, val_b)
+                    if dim in ("dosage_and_schedule", "intervention_regimen", "concentration_gradient", "dosage_and_regimen", "concentration_and_exposure")
+                    else {"is_commensurable": True}
+                )
+                if not unit_check["is_commensurable"]:
+                    status = "INCOMMENSURABLE_UNITS"
+                    major_divergences += 1
+                    impact = unit_check["explanation"]
+                else:
+                    status = "MINOR_DIFFERENCE"
+                    minor_differences += 1
+                    impact = f"Variation noted: {val_a} vs {val_b}"
 
             evaluations.append({
                 "dimension_name": dim,
@@ -151,6 +162,52 @@ class GenericComparabilityEngine:
                 "high_comparability_count": high_c,
                 "incomparable_count": incomp_c
             }
+        }
+
+    _UNIT_DIMENSION_RULES = [
+        ("VIRAL_PARTICLE_TITER", r'\b(?:vp|vg|pfu|tcid50|ffu|moi|ifu)\b'),
+        ("MASS_DOSE", r'(?:\b\d+(?:\.\d+)?\s*(?:mcg|µg|ug|mg|ng|pg|g|kg)(?:/kg|/m2|/ml)?\b)'),
+        ("MOLAR_CONCENTRATION", r'(?:\b\d+(?:\.\d+)?\s*(?:pm|nm|µm|um|mm)\b)'),
+        ("BIOLOGICAL_ACTIVITY_UNIT", r'(?:\b\d+(?:\.\d+)?\s*(?:iu|units?)\b)'),
+        ("CELL_OR_COLONY_COUNT", r'\b(?:cells?|cfu)\b'),
+    ]
+
+    @classmethod
+    def classify_unit_dimension(cls, expr: str) -> Optional[str]:
+        """Maps a quantitative dosing/exposure string to its physical unit dimension."""
+        text = str(expr or "").lower()
+        for dim_name, pattern in cls._UNIT_DIMENSION_RULES:
+            if re.search(pattern, text, re.IGNORECASE):
+                return dim_name
+        return None
+
+    @classmethod
+    def evaluate_unit_comparability(cls, expr_a: str, expr_b: str) -> Dict[str, Any]:
+        """
+        Domain-Nuance Pharmacology Gate:
+        Detects incommensurable cross-modality unit comparisons (e.g., mass dose µg/mg
+        vs viral particle titer vp/PFU) where direct numeric comparison is invalid
+        without potency or bioequivalence normalization.
+        """
+        dim_a = cls.classify_unit_dimension(expr_a)
+        dim_b = cls.classify_unit_dimension(expr_b)
+        if dim_a and dim_b and dim_a != dim_b:
+            return {
+                "is_commensurable": False,
+                "dimension_a": dim_a,
+                "dimension_b": dim_b,
+                "status": "INCOMMENSURABLE_UNITS",
+                "explanation": (
+                    f"Direct numeric comparison invalid across incompatible physical dimensions "
+                    f"({dim_a} vs {dim_b}) without potency/bioequivalence normalization."
+                ),
+            }
+        return {
+            "is_commensurable": True,
+            "dimension_a": dim_a,
+            "dimension_b": dim_b,
+            "status": "COMMENSURABLE",
+            "explanation": "Units belong to compatible or unspecified dimensions.",
         }
 
 

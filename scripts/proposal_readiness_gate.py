@@ -435,6 +435,23 @@ class ProposalReadinessGate:
                     if "FullTextRetrievalEngine" not in failed:
                         failed.append("FullTextRetrievalEngine")
 
+        # 8b. Post-Edit Regression Drift Gates (Vancouver monotonicity & enumeration count consistency)
+        proposal_text_for_drift = ctx.get("proposal_text") or ctx.get("md_text")
+        if isinstance(proposal_text_for_drift, str) and proposal_text_for_drift.strip():
+            from citation_tracker import check_vancouver_monotonic_order, check_enumeration_count_consistency
+            van_res = check_vancouver_monotonic_order(proposal_text_for_drift)
+            enum_res = check_enumeration_count_consistency(proposal_text_for_drift)
+            diagnostics["vancouver_monotonic_check"] = van_res
+            diagnostics["enumeration_count_check"] = enum_res
+            if not van_res["is_monotonic"]:
+                errors.append(f"POST_EDIT_VANCOUVER_DRIFT: {van_res['violations_count']} out-of-order citation(s) detected.")
+                if "vancouver_monotonic_check" not in failed:
+                    failed.append("vancouver_monotonic_check")
+            if not enum_res["is_consistent"]:
+                errors.append(f"POST_EDIT_ENUMERATION_DRIFT: {enum_res['mismatches_count']} declared-vs-actual list count mismatch(es) detected.")
+                if "enumeration_count_check" not in failed:
+                    failed.append("enumeration_count_check")
+
         # Final Fail-Closed Decision
         can_proceed = (len(failed) == 0 and len(errors) == 0 and len(missing_inputs) == 0)
 

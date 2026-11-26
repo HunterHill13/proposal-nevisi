@@ -1180,3 +1180,128 @@ class MeSHQueryExpander:
         raise UnmappedTopicKeywordsError(
             f"No valid fallback keywords could be mapped from topic: '{text_or_topic}'"
         )
+
+    @classmethod
+    def build_foundational_complementary_query(
+        cls,
+        text_or_topic: str,
+        custom_agents: Optional[List[str]] = None,
+    ) -> str:
+        """
+        Builds a 2-block complementary basic-science/mechanistic AND query
+        omitting clinical-only qualifiers so foundational papers are not dropped
+        by 3-block clinical AND intersections.
+        """
+        entities = cls.extract_mesh_entities(text_or_topic)
+        b_core: List[str] = []
+        b_mech: List[str] = []
+
+        if custom_agents:
+            for ag in custom_agents:
+                ag_clean = str(ag).strip()
+                if ag_clean and cls._is_valid_query_token(ag_clean):
+                    b_core.append(f'"{ag_clean}"[Title/Abstract]')
+
+        for ent in entities:
+            cat = ent.get("category", "mechanism")
+            terms = cls._entity_terms(ent)
+            if cat in ("pharmacology", "therapy", "delivery"):
+                b_core.extend(terms)
+            elif cat in ("mechanism", "organism", "diagnostic"):
+                b_mech.extend(terms)
+
+        if not b_core and not b_mech:
+            return cls.build_tier2_fallback_query(text_or_topic, custom_agents=custom_agents)
+
+        core_dedup = list(dict.fromkeys(b_core))
+        mech_dedup = list(dict.fromkeys(b_mech))
+        if core_dedup and mech_dedup:
+            return f'({" OR ".join(core_dedup)}) AND ({" OR ".join(mech_dedup)})'
+        only = core_dedup or mech_dedup
+        return "(" + " OR ".join(only) + ")"
+
+    @classmethod
+    def _split_top_level_and_blocks(cls, query: str) -> List[str]:
+        """Splits a Boolean query on top-level AND operators (parentheses depth 0)."""
+        blocks: List[str] = []
+        depth = 0
+        i = 0
+        last = 0
+        q_len = len(query)
+        while i < q_len:
+            ch = query[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")" and depth > 0:
+                depth -= 1
+            elif depth == 0 and query[i:i + 5].upper() == " AND ":
+                blocks.append(query[last:i].strip())
+                i += 5
+                last = i
+                continue
+            i += 1
+        tail = query[last:].strip()
+        if tail:
+            blocks.append(tail)
+        return blocks
+
+    @classmethod
+    def audit_boolean_set_inclusion(
+        cls,
+        primary_query: str,
+        foundational_papers: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """
+        Boolean Set-Logic Inclusion Test:
+        Verifies whether cited foundational/basic-science papers satisfy every
+        top-level AND block of `primary_query`. Flags papers that would be dropped
+        by 3-block clinical intersections and recommends dual-path + snowballing.
+        """
+        blocks = cls._split_top_level_and_blocks(primary_query or "")
+        block_terms_list: List[List[str]] = []
+        for blk in blocks:
+            cleaned = re.sub(r'\[[^\]]+\]', '', blk)
+            cleaned = re.sub(r'\b(?:AND|OR|NOT)\b', '|', cleaned, flags=re.IGNORECASE)
+            terms = [t.strip(' "\'()') for t in cleaned.split('|') if t.strip(' "\'()')]
+            block_terms_list.append(terms)
+
+        excluded_papers: List[Dict[str, Any]] = []
+        included_count = 0
+
+        for paper in foundational_papers or []:
+            pid = str(paper.get("pmid") or paper.get("doi") or paper.get("id") or paper.get("title", "Unknown"))
+            searchable = " ".join([
+                str(paper.get("title", "")),
+                str(paper.get("abstract", "")),
+                " ".join(str(m) for m in paper.get("mesh_terms", [])),
+                " ".join(str(k) for k in paper.get("keywords", [])),
+            ]).lower()
+
+            missing_blocks: List[int] = []
+            for idx, terms in enumerate(block_terms_list):
+                if terms and not any(t.lower() in searchable for t in terms):
+                    missing_blocks.append(idx + 1)
+
+            if missing_blocks:
+                excluded_papers.append({
+                    "paper_id": pid,
+                    "title": str(paper.get("title", ""))[:100],
+                    "missing_and_blocks": missing_blocks,
+                })
+            else:
+                included_count += 1
+
+        requires_dual_path = len(excluded_papers) > 0
+        return {
+            "and_blocks_count": len(blocks),
+            "total_checked": len(foundational_papers or []),
+            "included_count": included_count,
+            "excluded_count": len(excluded_papers),
+            "excluded_papers": excluded_papers,
+            "requires_complementary_dual_path": requires_dual_path,
+            "recommendation": (
+                "Pair 3-block clinical AND query with 2-block build_foundational_complementary_query + citation snowballing."
+                if requires_dual_path
+                else "All checked foundational papers satisfy the primary Boolean query."
+            ),
+        }
