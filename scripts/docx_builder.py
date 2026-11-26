@@ -395,6 +395,12 @@ def add_ref_item(doc, text):
         add_formatted_bidi_text(p, text, font_name="Dubai", size_pt=10, color_rgb=(0x2D, 0x37, 0x48))
     else:
         p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        pPr = p._p.get_or_add_pPr()
+        bidi = pPr.find(qn('w:bidi'))
+        if bidi is None:
+            pPr.append(parse_xml(f'<w:bidi {nsdecls("w")} w:val="0"/>'))
+        else:
+            bidi.set(qn('w:val'), '0')
         fa_to_en = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
         clean_ref_text = text.translate(fa_to_en)
         add_r(p, clean_ref_text, font_name="Times New Roman", size_pt=9.5, color_rgb=(0x2D, 0x37, 0x48), is_rtl=False)
@@ -598,9 +604,9 @@ def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
 
     sec_cnt = len(sections)
     if sec_cnt >= 20 or sec_cnt == 0:
-        sections_count_label = "دقیقاً ۲۸ بخش کامل منطبق بر آخرین شیوه‌نامه مصوب وزارت بهداشت"
+        sections_count_label = "۲۸ بخش منطبق بر شیوه‌نامه وزارت بهداشت"
     else:
-        sections_count_label = f"ساختار {sec_cnt} بخشی پژوهشیار (منطبق بر شیوه‌نامه مصوب)"
+        sections_count_label = f"ساختار {sec_cnt} بخشی پژوهشیار (منطبق بر شیوه‌نامه وزارت بهداشت)"
 
     return {
         "fa_title": fa_title,
@@ -677,11 +683,11 @@ def render_official_cover_page(
     meta_headers = ["شاخص متدولوژیک و اجرایی", "مشخصات و استاندارد پیشنهاد طرح"]
     meta_rows = [
         ["نوع طرح پژوهشی", meta.get("project_category", "پیشنهاد طرح پژوهشی دانشگاهی")],
-        ["کهن‌الگوی متدولوژیک", meta.get("archetype_label", _ARCHETYPE_COVER_MAP["unknown"]["archetype_label"])],
+        ["نوع و طراحی مطالعه", meta.get("archetype_label", _ARCHETYPE_COVER_MAP["unknown"]["archetype_label"])],
         ["حوزه تخصصی و گرایش", meta.get("domain_label", "علوم پزشکی، بالینی و بهداشت عمومی")],
         ["محل اجرای پژوهش", meta.get("study_location", "مرکز تحقیقات و واحدهای مجری دانشگاه علوم پزشکی")],
         ["چارچوب ارزیابی نقادانه", meta.get("appraisal_framework", _ARCHETYPE_COVER_MAP["unknown"]["appraisal_framework"])],
-        ["تعداد بخش‌های رسمی", meta.get("sections_count_label", "دقیقاً ۲۸ بخش کامل منطبق بر آخرین شیوه‌نامه مصوب وزارت بهداشت")]
+        ["ساختار بخش‌های رسمی", meta.get("sections_count_label", "۲۸ بخش منطبق بر شیوه‌نامه وزارت بهداشت")]
     ]
 
     t_meta = doc.add_table(rows=len(meta_rows) + 1, cols=2)

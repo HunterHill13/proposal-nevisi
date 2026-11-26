@@ -1349,6 +1349,7 @@ class MeSHQueryExpander:
             issues.append("MISSING_EXPLICIT_BOOLEAN_OPERATOR_BETWEEN_BLOCKS")
 
         blocks = cls._split_top_level_and_blocks(q)
+        proprietary_code_re = re.compile(r'^[A-Za-z]{2,6}[-_]?\d{2,5}[A-Za-z0-9\-]*$')
         for idx, blk in enumerate(blocks, 1):
             parts = re.split(r'\bOR\b', blk, flags=re.IGNORECASE)
             has_free_text = any(
@@ -1358,6 +1359,14 @@ class MeSHQueryExpander:
             )
             if not has_free_text:
                 issues.append(f"MESH_ONLY_BLOCK_{idx}_NOT_PORTABLE_TO_SCOPUS_WOS")
+
+            raw_tokens = [
+                re.sub(r'\[[^\]]+\]', '', p).strip(' "\'()*')
+                for p in parts
+            ]
+            non_empty_tokens = [t for t in raw_tokens if t]
+            if non_empty_tokens and all(proprietary_code_re.match(t) for t in non_empty_tokens):
+                issues.append(f"PROPRIETARY_CODE_BIAS_RISK_BLOCK_{idx}")
 
         return {
             "is_portable": len(issues) == 0,

@@ -476,6 +476,13 @@ class ProposalReadinessGate:
                 if "intra_sentence_echo_check" not in failed:
                     failed.append("intra_sentence_echo_check")
 
+            parity_res = ProposalStructureValidator.check_temporal_and_structural_parity(proposal_text_for_drift)
+            diagnostics["temporal_structural_parity"] = parity_res
+            if not parity_res["is_aligned"]:
+                errors.append(f"TEMPORAL_OR_STRUCTURAL_PARITY_FAIL: {parity_res['issues_count']} parity issue(s) detected.")
+                if "temporal_structural_parity" not in failed:
+                    failed.append("temporal_structural_parity")
+
         # Final Fail-Closed Decision
         can_proceed = (len(failed) == 0 and len(errors) == 0 and len(missing_inputs) == 0)
 

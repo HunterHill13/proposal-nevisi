@@ -37,6 +37,7 @@ You independently audit the operational viability of the canonical Pajooheshyar 
 
 4. **Personnel Capability & Procedural Viability (Section 27):**
    - Confirms that the operational execution protocol in Section 27 aligns step-by-step with Sections 12, 16, and 19 without single-point execution bottlenecks.
+   - Verifies numerical parity between Section 12 Gantt phases and Section 27 execution steps, and confirms prospective search cutoffs use relative timelines (`تا پایان ماه X پس از تصویب`) rather than past calendar dates.
 
 ---
 

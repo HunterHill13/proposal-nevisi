@@ -406,6 +406,73 @@ class ProposalStructureValidator:
             "drifts": drifts,
         }
 
+    @classmethod
+    def check_temporal_and_structural_parity(
+        cls,
+        proposal_text: str,
+        current_year_gregorian: int = 2026,
+        current_year_jalali: int = 1405,
+    ) -> Dict[str, Any]:
+        """
+        Temporal & Structural Parity Gate:
+        1. Flags past absolute calendar years used as search-end cutoffs in prospective protocols (Sec 13/14/27).
+        2. Checks Section 12 Gantt phase count vs Section 27 execution step count parity.
+        """
+        from core_policies import parse_proposal_sections
+        sections = parse_proposal_sections(proposal_text or "")
+        issues: List[Dict[str, Any]] = []
+
+        cutoff_re = re.compile(
+            r'(?:تا\s+(?:پایان|انتهای|تاریخ)?|until|through|up\s+to)\s+[^\n.]{0,30}?\b(1[34]\d{2}|20\d{2})\b',
+            re.IGNORECASE,
+        )
+        digits_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
+        for sec_num in (13, 14, 27):
+            sec_txt = sections.get(sec_num, "").translate(digits_map)
+            for m in cutoff_re.finditer(sec_txt):
+                yr = int(m.group(1))
+                is_past = (yr < current_year_jalali) if yr < 1600 else (yr < current_year_gregorian)
+                if is_past:
+                    issues.append({
+                        "type": "PAST_SEARCH_CUTOFF_IN_PROSPECTIVE_PROTOCOL",
+                        "section": sec_num,
+                        "year": yr,
+                        "excerpt": m.group(0)[:80],
+                    })
+
+        sec12 = sections.get(12, "").translate(digits_map)
+        sec27 = sections.get(27, "").translate(digits_map)
+        sec12_phases = 0
+        if sec12:
+            tbl_rows = [
+                ln for ln in sec12.splitlines()
+                if ln.strip().startswith("|")
+                and not set(ln.replace("|", "").replace("-", "").replace(":", "").strip()) == set()
+            ]
+            if len(tbl_rows) >= 3:
+                sec12_phases = len(tbl_rows) - 1
+            else:
+                sec12_phases = len(re.findall(r'(?:^|\n)\s*(?:فاز|مرحله|phase)\s*\d+', sec12, re.IGNORECASE))
+
+        sec27_steps = 0
+        if sec27:
+            sec27_steps = len(re.findall(r'(?:^|\n)\s*(?:گام|مرحله|فاز|step|phase)\s*\d+', sec27, re.IGNORECASE))
+            if sec27_steps == 0:
+                sec27_steps = len(re.findall(r'(?:^|\n)\s*\d+[.)]\s+\S+', sec27))
+
+        if sec12_phases >= 2 and sec27_steps >= 2 and sec12_phases != sec27_steps:
+            issues.append({
+                "type": "SECTION12_SECTION27_PHASE_STEP_PARITY_MISMATCH",
+                "section12_phases": sec12_phases,
+                "section27_steps": sec27_steps,
+            })
+
+        return {
+            "is_aligned": len(issues) == 0,
+            "issues_count": len(issues),
+            "issues": issues,
+        }
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):

@@ -36,6 +36,8 @@ You independently review and audit the following sections of `proposal.md`:
 
 4. **Narrative Density & Scholarly Substance:**
    - Section 2 and Section 3 must provide rigorous, scholarly prose (target: at least 250–500 substantive words per core section) supported by direct citations.
+5. **Global Scope Consistency Invariant & Anti-Scope-Creep:**
+   - Verifies strict matrix parity across `Section 1 (Title) ↔ Section 6 (Specific Aims) ↔ Section 9 (Questions) ↔ Section 11 (Variables) ↔ Section 13 (Search Strategy)`: any secondary sub-axis promised in Section 2/4/8 must either appear in Aims/Variables/Search or be scoped down to prevent unfeasible book-length `Scope Creep`.
 
 ---
 
