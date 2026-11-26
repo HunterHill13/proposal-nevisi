@@ -1,10 +1,10 @@
 ---
 name: proposal-nevisi
-description: Autonomous Medical Research Proposal Writing Engine (v14.3.4) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
-version: 14.3.4
+description: Autonomous Medical Research Proposal Writing Engine (v14.3.5) featuring 7-Subagent Cognitive Study Section Panel, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
+version: 14.3.5
 ---
 
-# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.4)
+# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.5)
 
 `proposal-nevisi` is an autonomous scientific engineering skill designed to generate publication-grade, evidence-grounded medical research proposals adhering to the 28 canonical sections of the Iranian Ministry of Health (*Pajooheshyar*) portal.
 
@@ -103,7 +103,7 @@ The unverified draft is evaluated by 7 specialized zero-context subagent reviewe
 - If deficiencies exist: The agent performs up to 2 targeted surgical self-repair cycles (`5` outer audit return cycles max).
 
 ### Creative Gate 2: Release & Delivery
-Before releasing artifacts, enforce the **Zero-Skip Post-Edit Check** after any edit to prose (Sections 2, 3, 4, or beyond): re-run Vancouver monotonic order (`check_vancouver_monotonic_order`), enumeration count consistency (`check_enumeration_count_consistency`), and verify `DOCX_INSPECTION_REPORT.json` (`cover_metadata_summary`, `cover_truncated_fields == []`, `premature_approval_terms_detected == []`) plus rendered cover-table text.
+Before releasing artifacts, enforce the **Zero-Skip Post-Edit Check** after any edit to prose (Sections 2, 3, 4, or beyond): re-run Vancouver monotonic order (`check_vancouver_monotonic_order`), 6-author Vancouver format (`audit_vancouver_6_author_format`), uncited-claim check (`detect_uncited_factual_claims`), enumeration count consistency (`check_enumeration_count_consistency`), and verify `DOCX_INSPECTION_REPORT.json` (`cover_metadata_summary`, `cover_truncated_fields == []`, `premature_approval_terms_detected == []`) plus rendered cover-table text.
 Deliver the verified artifacts in `output/[topic_slug]/`:
 - `proposal.docx`: Official Word document with native OMML formulas.
 - `proposal.md`: Markdown proposal manuscript.

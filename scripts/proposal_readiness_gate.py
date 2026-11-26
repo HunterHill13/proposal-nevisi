@@ -483,6 +483,20 @@ class ProposalReadinessGate:
                 if "temporal_structural_parity" not in failed:
                     failed.append("temporal_structural_parity")
 
+            from citation_tracker import detect_uncited_factual_claims, audit_vancouver_6_author_format
+            uncited_res = detect_uncited_factual_claims(proposal_text_for_drift)
+            v6_res = audit_vancouver_6_author_format(proposal_text_for_drift)
+            diagnostics["uncited_factual_claims_check"] = uncited_res
+            diagnostics["vancouver_6_author_check"] = v6_res
+            if uncited_res["has_uncited_claims"]:
+                errors.append(f"POST_EDIT_UNCITED_CLAIMS: {uncited_res['uncited_count']} uncited empirical claim(s) in Sec 2-4.")
+                if "uncited_factual_claims_check" not in failed:
+                    failed.append("uncited_factual_claims_check")
+            if not v6_res["is_compliant"]:
+                errors.append(f"PREMATURE_ET_AL_UNDER_6_AUTHORS: {v6_res['violations_count']} bibliography entry(ies) abbreviate before 6 authors.")
+                if "vancouver_6_author_check" not in failed:
+                    failed.append("vancouver_6_author_check")
+
         # Final Fail-Closed Decision
         can_proceed = (len(failed) == 0 and len(errors) == 0 and len(missing_inputs) == 0)
 

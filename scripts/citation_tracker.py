@@ -624,3 +624,82 @@ def check_enumeration_count_consistency(raw_text: str) -> Dict[str, Any]:
         "mismatches": mismatches,
     }
 
+
+_EMPIRICAL_CLAIM_RE = re.compile(
+    r'(?:\d+(?:\.\d+)?\s*(?:%|درصد|mg|µg|ug|mm|cm|ml|iu|pfu|vp|months?|weeks?|years?|ماه|هفته|سال)|'
+    r'\b(?:p\s*[<≤=]\s*0\.\d+|HR\s*=|OR\s*=|RR\s*=|CI\s*:|AUC\s*=|IC50)\b|'
+    r'(?:نشان\s*داد(?:ند|ه)?|گزارش\s*(?:شد|کردند|گردید)|در\s*مقایسه\s*با|یافته‌ها\s*حاکی|مطالعات\s*(?:نشان|پیشین)|'
+    r'\b(?:demonstrated|reported|showed|indicated|compared\s+to|previous\s+studies)\b))',
+    re.IGNORECASE,
+)
+
+
+def detect_uncited_factual_claims(proposal_text: str) -> Dict[str, Any]:
+    """
+    Post-Edit Uncited Factual Claim Guard:
+    Scans literature/background sections (Sections 2, 3, 4) for empirical,
+    quantitative, or comparative sentences lacking any [n] citation marker.
+    """
+    from core_policies import parse_proposal_sections
+    sections = parse_proposal_sections(proposal_text or "")
+    uncited: List[Dict[str, Any]] = []
+
+    for sec_num in (2, 3, 4):
+        sec_txt = sections.get(sec_num, "")
+        if not sec_txt:
+            continue
+        for sent in re.split(r'[.؟!\n]+', sec_txt):
+            s_clean = sent.strip()
+            if len(s_clean) < 25 or s_clean.startswith("#") or s_clean.startswith("|"):
+                continue
+            if _EMPIRICAL_CLAIM_RE.search(s_clean) and not re.search(r'\[\d+(?:[,\s\-–]+\d+)*\]', s_clean):
+                uncited.append({
+                    "section": sec_num,
+                    "sentence_excerpt": s_clean[:140],
+                })
+
+    return {
+        "has_uncited_claims": len(uncited) > 0,
+        "uncited_count": len(uncited),
+        "uncited_claims": uncited,
+    }
+
+
+def audit_vancouver_6_author_format(proposal_text: str) -> Dict[str, Any]:
+    """
+    Vancouver 6-Author Format Guard:
+    Scans Section 28 bibliography entries for premature 'et al.' / 'و همکاران'
+    abbreviations with fewer than 6 authors listed before 'et al.'.
+    """
+    from core_policies import parse_proposal_sections
+    sections = parse_proposal_sections(proposal_text or "")
+    sec28 = sections.get(28, "")
+    if not sec28:
+        m_ref = re.search(r'^#{1,3}\s*(?:۲۸|28|۱۴|14)\.\s*.*$', proposal_text or "", re.MULTILINE)
+        if m_ref:
+            sec28 = (proposal_text or "")[m_ref.end():]
+    if not sec28:
+        return {"is_compliant": True, "violations_count": 0, "violations": []}
+
+    violations: List[Dict[str, Any]] = []
+    et_al_re = re.compile(r'^(?:\s*(?:\[\d+\]|\d+[.)]))\s*(.+?)(?:,?\s*\bet\s+al\.?|\s*و\s+همکاران)', re.IGNORECASE)
+    for line in sec28.splitlines():
+        ln = line.strip()
+        if not ln:
+            continue
+        m = et_al_re.match(ln)
+        if m:
+            authors_segment = m.group(1).strip()
+            author_tokens = [a.strip() for a in re.split(r'[,،;]+', authors_segment) if a.strip()]
+            if len(author_tokens) < 6:
+                violations.append({
+                    "authors_before_et_al": len(author_tokens),
+                    "entry_excerpt": ln[:120],
+                })
+
+    return {
+        "is_compliant": len(violations) == 0,
+        "violations_count": len(violations),
+        "violations": violations,
+    }
+

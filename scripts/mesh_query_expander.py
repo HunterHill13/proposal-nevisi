@@ -1349,6 +1349,8 @@ class MeSHQueryExpander:
             issues.append("MISSING_EXPLICIT_BOOLEAN_OPERATOR_BETWEEN_BLOCKS")
 
         blocks = cls._split_top_level_and_blocks(q)
+        if len(blocks) > 3:
+            issues.append(f"EXCESS_AND_BLOCKS_OVER_CONSTRAINED_{len(blocks)}_GT_3")
         proprietary_code_re = re.compile(r'^[A-Za-z]{2,6}[-_]?\d{2,5}[A-Za-z0-9\-]*$')
         for idx, blk in enumerate(blocks, 1):
             parts = re.split(r'\bOR\b', blk, flags=re.IGNORECASE)
@@ -1373,4 +1375,33 @@ class MeSHQueryExpander:
             "issues": issues,
             "and_blocks_count": len(blocks),
             "scopus_wos_portable_query": cls.to_scopus_wos_portable_query(q),
+        }
+
+    @classmethod
+    def audit_sec11_to_sec13_query_coverage(
+        cls,
+        sec11_text: str,
+        sec13_query: str,
+    ) -> Dict[str, Any]:
+        """
+        Section 11 <-> Section 13 Parity Gate:
+        Extracts English domain/variable tokens from Section 11 variable table rows
+        (excluding generic methodology stopwords) and verifies coverage in Section 13's
+        search query so newly added variable axes are reflected in search blocks.
+        """
+        query_low = (sec13_query or "").lower()
+        row_tokens: List[str] = []
+        for line in (sec11_text or "").splitlines():
+            ln = line.strip()
+            if not ln.startswith("|") or set(ln.replace("|", "").replace("-", "").replace(":", "").strip()) == set():
+                continue
+            for tok in re.findall(r'\b[A-Za-z][A-Za-z0-9_\-\*]{2,}\b', ln):
+                if cls._is_valid_query_token(tok) and tok.lower() not in row_tokens:
+                    row_tokens.append(tok.lower())
+
+        uncovered = [t for t in row_tokens if t.rstrip("*") not in query_low]
+        return {
+            "is_covered": len(uncovered) == 0,
+            "sec11_domain_tokens": row_tokens,
+            "uncovered_tokens": uncovered,
         }
