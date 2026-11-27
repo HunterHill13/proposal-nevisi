@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Version: 14.3.7](https://img.shields.io/badge/Version-14.3.7-blue.svg)](VERSION)
-[![Unified Tests: 569+ Passed](https://img.shields.io/badge/Unified%20Tests-569%2B%20Passed-success.svg)](#unified-multi-tier-test-harness)
+[![Unified Tests: 600 Passed](https://img.shields.io/badge/Unified%20Tests-600%20Passed-success.svg)](#unified-multi-tier-test-harness)
 [![Master Release Gate: Passed](https://img.shields.io/badge/Master%20Gate-100%25%20Verified-success.svg)](#master-release-gate-43-criteria)
 [![Pajooheshyar 28 Sections Compliant](https://img.shields.io/badge/Pajooheshyar-28%20Sections%20Complete-teal.svg)](#layer-2-structural-compliance)
 [![Native OMML Equations](https://img.shields.io/badge/DOCX%20Math-Native%20OMML%20XML-purple.svg)](#layer-4-formatting--typesetting)
@@ -22,9 +22,15 @@
 ---
 
 <a name="english"></a>
-## English Documentation (v14.2.0)
+## English Documentation (v14.3.7)
 
-**Proposal-Nevisi (v14.2.0)** is an autonomous, publication-grade academic research proposal drafting framework and **Topic-Agnostic Research-Grade Medical Literature & Proposal Engine**. Built upon foundational architectures from AIPOCH (`aipoch/medical-research-skills`), K-Dense (`K-Dense-AI/claude-scientific-writer`), and the SciFact claim-evidence framework (AllenAI / Wadden et al.), **v14.2.0 integrates Zero-Bias Dual-Path Literature Search (Efficacy + Safety/Contradiction/Null) with automated Epistemic Caveat Injection, an Expanded MeSH Thesaurus (119 descriptors across 19 specialized branches with <= 3 semantic AND blocks), Adaptive Risk of Bias Auditing (QUADAS-2, STROBE/NOS, Cochrane RoB-2/CONSORT, SYRCLE/ARRIVE 2.0, ToxRTool/OHAT, PRISMA-ScR/JBI, and Nielsen-Landauer/SUS), the 7-Subagent Cognitive Grant Study Section (Significance, Biostatistics, Evidence Entailment, Feasibility, Ethics, Academic Style & Voice, SRO Synthesizer), Full Multi-Domain Polymorphism across all 7 Canonical Research Archetypes (+ Usability), Native OMML Mathematical Formatting (<m:f>, <m:rad>), Metadata-Driven Word Cover Chrome, and the Clean Author Manuscript Delivery Standard (strictly eliminating conversational AI disclosure boilerplate from final submitted manuscripts)**.
+**Proposal-Nevisi (v14.3.7)** is an autonomous, publication-grade academic research proposal drafting framework and **Topic-Agnostic Medical Literature & Proposal Engine**. Built upon foundational architectures from AIPOCH (`aipoch/medical-research-skills`), K-Dense (`K-Dense-AI/claude-scientific-writer`), and the SciFact claim-evidence framework (AllenAI / Wadden et al.), **v14.3.7 integrates:**
+- **Zero-Bias Dual-Path Search & Symmetrical Block Inheritance:** Combines clinical 3-block `AND` queries with a complementary 2-block basic-science query + citation snowballing (`audit_boolean_set_inclusion`, `audit_dual_path_block_symmetry`), cross-database Scopus/WoS portability (`validate_cross_database_portability`), and proprietary-code bias checks.
+- **Expanded MeSH Thesaurus (124 descriptors across 19 branches):** Strictly capped at `<= 3` top-level `AND` blocks, plus Section 11 ↔ Section 13 query coverage verification.
+- **Full 7-Archetype Polymorphism (+ Usability):** Health Systems, Epidemiological, Clinical RCT, Animal In Vivo, Cell Culture In Vitro, Diagnostic Accuracy, Scoping Review (`PRISMA-ScR/JBI`), Narrative Review (`SANRA`), and Digital Health Usability (`Nielsen-Landauer/SUS`), with fail-closed `unknown` handling.
+- **7-Subagent Cognitive Grant Study Section + Zero-Context Auditor:** Evaluates significance, biostatistics, evidence entailment (including `Clause-Subject Binding` and age/pathogen/mechanistic precision), feasibility, ethics, academic style/voice, and SRO synthesis.
+- **Zero-Skip Post-Edit Hygiene Gates:** Deterministic checks for Vancouver monotonic order, `[1-3]` range compression, 6-author & Sentence-case formatting, uncited empirical claims, Section 11 type-unit/acronym linting, cross-section terminology consistency (`verify_cross_section_consistency.py`), temporal/structural parity, and intra-sentence phrase echo removal.
+- **Production Word Compiler (`docx_builder.py`):** Native OMML equations (`<m:oMath>`, `<m:f>`), non-presumptive dynamic cover metadata, word-safe truncation, inline backtick stripping, Latin-extended (`\u00C0-\u024F`) bidi token preservation, and explicit `<w:bidi w:val="0"/>` LTR isolation for Section 28 English references.
 
 It completely eliminates AI literature hallucination, Frankenstein/chimera methodology stitching, cross-cancer epidemiology overfitting, DOI digit drift, biostatistical sample-size drift, and abstract-only truncation through an immutable research dossier, cohesive methodology subagents, live Crossref/PubMed verification, iterative surgical patching, and post-draft blind grant peer review.
 
@@ -288,50 +294,17 @@ uv run python tests/run_all_tests.py
 ---
 
 <a name="فارسی"></a>
-## مستندات فارسی (نسخه ۱۴.۲.۰)
+## مستندات فارسی (نسخه ۱۴.۳.۷)
 
-پلتفرم **پروپوزال‌نویسی (Proposal-Nevisi نسخه ۱۴.۲.۰)** یک سیستم خودکار، پیشرفته، چندایجنت، ضدتشخیص هوش مصنوعی و مبتنی بر شواهد واقعی (Evidence-Driven) برای تدوین پروپوزال‌های پژوهشی علوم پزشکی، بهداشت، داروسازی، دندان‌پزشکی و زیست‌پزشکی مطابق با استاندارد رسمی معاونت پژوهشی و سامانه **پژوهشیار** است. این سیستم کاملاً مستقل از موضوع (Domain-Agnostic) بوده و از ۷ کهن‌الگوی پژوهشی (+ ارزیابی کاربردپذیری و سلامت دیجیتال: نظام سلامت و اقتصاد سلامت، اپیدمیولوژی، کارآزمایی بالینی، مدل حیوانی، آزمایشگاهی برون‌تن، دقت تشخیصی، مرور دامنه‌ای PRISMA-ScR/JBI و کاربردپذیری SUS) پشتیبانی می‌کند.
+پلتفرم **پروپوزال‌نویسی (`Proposal-Nevisi` نسخه ۱۴.۳.۷)** یک موتور خودکار، مبتنی بر شواهد واقعی (Evidence-Driven) و کاملاً مستقل از موضوع (Topic-Agnostic) برای پژوهش، داوری علمی و تدوین پروپوزال‌های علوم پزشکی در **۲۸ بخش مصوب سامانه پژوهشیار** است.
 
-نسخه ۱۴.۲.۰ به **هیئت داوران گرنت ۷ پرسونایی شناختی (EGM Cognitive Study Section)** با داوری زیرو کانتکست و نمره‌دهی جامع Structural Completeness / Heuristic Readiness Score (تاییدیه $\le 2.0$)، **سیستم جستجوی دومسیره ضدسوگیری (Zero-Bias Dual-Path Search)** با تزریق هوشمند بند شفافیت معرفتی (`Epistemic Caveat Injection`)، **تزاروس استاندارد MeSH شامل ۱۱۹ توصیف‌گر در ۱۹ شاخه تخصصی پزشکی**، **ممیزی انطباقی ریسک سوگیری و گایدلاین‌های گزارش‌دهی (CONSORT/STROBE/STARD/ARRIVE/PRISMA-ScR/ToxRTool/SUS)**، **موتور فرمول‌نویسی بومی ریاضی مایکروسافت ورد (Native OMML Math Engine)** با جدول جلد پویای مبتنی بر متادیتای طرح و **استاندارد تحویل دست‌نوشته تمیز نویسنده** مجهز شده است.
-
-نسخه ۱۱.۵.۱ با ادغام **معماری ساب‌ایجنت‌های شناختی (Cognitive Multi-Agent Architecture)**، **موتور علمی ضدتشخیص هوش مصنوعی و انسانی‌ساز آکادمیک (ScientificAcademicHumanizer v11.5)**، **موتور چرخه بسته داوری و اصلاح پیوسته (Closed-Loop Critic-Refine Remediation)**، **ایمن‌سازی ده‌گانه در برابر ممیزی داوران خارجی (10-Pillar Adversarial Immunization)**، **استعلام زنده Crossref API** و **حذف کامل نشت متن انگلیسی در پیشینه پژوهش**، کلیه خطاهای متدولوژیک، بیواستاتیک و تکیه‌کلام‌های هوش مصنوعی را به صورت قطعی ریشه‌کن کرده است.
-
----
-
-### قابلیت‌های کلیدی و نوین نسخه ۱۱.۵.۱:
-
-1. **موتور علمی ضدتشخیص هوش مصنوعی و انسانی‌ساز آکادمیک (`ScientificAcademicHumanizer`):**
-   - پالایش قطعی سبک‌سنجی و ریشه‌کنی بیش از ۳۰ تکیه‌کلام رایج هوش مصنوعی در نگارش فارسی (مانند «در دنیای امروز»، «شایان ذکر است»، «نه تنها... بلکه...»، «نقش بسزایی دارد») و جایگزینی با افعال دقیق آزمایشگاهی.
-   - کالیبراسیون واریانس و ریتم طول جملات با انحراف معیار هدفمند ($\sigma \ge 8.0$) جهت از بین بردن یکنواختی ماشینی.
-   - استقرار دروازه قطعی `DataInvariantGate` برای حفاظت ۱۰۰٪ و بدون دستکاری از تمامی مقادیر کمی، دوزها، مقادیر p، فواصل اطمینان CI، شناسه‌های PMID/DOI و نمادهای ژنی با بازگشت خودکار (Rollback) در صورت بروز هرگونه مغایرت.
-2. **اتصال عمیق ساب‌ایجنت‌های شناختی از طریق `PROPOSAL_SPEC.json`:**
-   - ادغام بدون اتلاف (Deep-Merge) خروجی ساب‌ایجنت‌های مرحله اول در پایپ‌لاین تولید پروپوزال شامل مقالات منتخب، پاراگراف‌های سنتز فارسی اختصاصی هر مقاله (`farsi_synthesis_summary`)، مدل مسئله پژوهش و پروتکل متدولوژی.
-3. **موتور چرخه بسته داوری و اصلاح پیوسته (`IterativeRemediationEngine`):**
-   - چرخه بسته بازخورد و اصلاح پیوسته تا سقف ۱۰ دور با پچ جراحی بخش‌های دارای نقص و تولید کارنامه شفاف `REVISION_AUDIT_TRAIL.md`.
-4. **استعلام برخط شناسه‌های DOI و ممیزی عنوان مقاله (`LiveDoiCrossrefVerifier`):**
-   - اتصال مستقیم به سرورهای رسمی Crossref جهت راستی‌آزمایی عنوان مقاله در برابر شناسه ثبت‌شده.
-5. **سنتز ۱۰۰٪ فارسی و آکادمیک بخش ۳ (مرور منابع):**
-   - استقرار متد `synthesize_findings_persian` جهت ترجمه و سنتز مفهومی افعال و مکانیزم‌های زیستی بدون نشت متن انگلیسی.
-6. **همسویی دقیق بیواستاتیک در معادله مید ($B=2, E=19$):**
-   - محاسبه دقیق درجات آزادی اثر بلوک‌بندی آزمایشگاهی برای ۳ روز کاری مستقل ($B = 3 - 1 = 2$) و انطباق خطای آزمون با بازه استاندارد ($E = 19$).
-   - تفکیک قطعی معادله مید از تحلیل توان فاکتوریل در G*Power با توان ۸۵.۲٪.
-7. **امکان ارزیابی مستقل از خط فرمان و بازنگری سریع (`--reuse-dossier`):**
-   - ممیزی مستقیم فایل مارک‌داون پروپوزال با خط فرمان `mock_grant_review_panel.py` و استفاده مجدد از پرونده شواهد پلمپ‌شده برای تسریع بازبینی‌ها.
-   - حذف خطای اعمال ابزار کارآزمایی بالینی انسانی (Cochrane RoB-2) روی مطالعات کشت سلولی آزمایشگاهی.
-   - ارزیابی ۵ دامنه اختصاصی سمیت و زیستایی برون‌تن (مستندسازی ماده، خلوص، شرایط آزمون، اعتبار بیولوژیک و پایایی).
-6. **چک‌سام دقیق آمار رسمی سرطان GLOBOCAN 2022/2024:**
-   - الزام به ثبت دقیق ارقام مرجع بین‌المللی جدول Bray et al. 2024 در CA Cancer J Clin (۲,۴۸۰,۳۰۱ مورد ابتلا و ۱,۸۱۷,۱۷۲ مورد مرگ).
-7. **پروتکل دو فازی برهم‌کنش دارویی چو-تالالای (Chou-Talalay 2-Phase Protocol):**
-   - الزام به رسم منحنی ۵ تا ۷ نقطه‌ای تک‌دارویی جهت استخراج $IC_{50}$، شیب منحنی $m$ و دوز میانه $D_m$ پیش از اجرای ماتریس ترکیبی و محاسبه شاخص ترکیب (CI).
-8. **احراز اصالت بیوشیمیایی و بیولوژیک:**
-   - تفکیک بیان رونویسی mRNA کاسپاز ۳ از فعالیت پروتئولیتیک آنزیم فعال (Cleaved Caspase-3) به همراه فلوسایتومتری دوگانه Annexin V/PI.
-   - الزام به کنترل مثبت القای آپوپتوز (استاروسپورین ۱ میکرومولار) و کنترل بلانک بدون سلول (Cell-Free Blank) در تست‌های تترازولیوم.
-   - ثبت محیط‌های کشت اختصاصی بر پایه شناسنامه ATCC (مانند Ham's F-12K برای A549 و EMEM برای MRC-5).
-   - تبیین ناهمگونی ژنتیکی رده‌های سلولی بر مبنای جهش‌های KRAS و وضعیت p53 وحشی در برابر p53-null.
-9. **تواضع معرفتی و مقیدسازی نوآوری به سرچ منفی:**
-   - مهار ادعاهای مطلق کیهانی («برای اولین بار در جهان») و مقیدسازی نوآوری به گزارش رسمی استراتژی جستجوی منفی بولین (0 Hits در PubMed).
-10. **فرمول‌نویسی بومی ورد (Native OMML):**
-   - تبدیل تمامی فرمول‌های ریاضی مستقیماً به ساختار XML بومی ورد (`<m:oMath>`) بدون نشت کدهای لاتک خام (`$...$`).
+### روند گام‌به‌گام کار در `proposal-nevisi v14.3.7`
+1. **تشخیص کهن‌الگو و پارامترهای طرح (`core_policies.py`):** انطباق خودکار با ۷ کهن‌الگوی رسمی + کاربردپذیری (شامل `narrative_review` با چارچوب `SANRA` و `scoping_review` با `PRISMA-ScR/JBI`) بدون هیچ‌گونه پیش‌فرض‌گذاری نادرست.
+2. **طراحی جستجوی دومسیره و پرتابل (`mesh_query_expander.py`):** ساخت کوئری‌های MeSH (سقف `<= 3` بلوک `AND`) همراه با مسیر مکمل دوبلوکی برای مقالات بنیادی علوم پایه، بررسی تقارن بلوک اول، تست شمول منطقی، سازگاری با Scopus/WoS و مهار سوگیری کدهای تجاری.
+3. **پژوهش زنده و راستی‌آزمایی استنادها (`run_research_pipeline.py`):** استعلام برخط PubMed، Europe PMC، OpenAlex و Crossref، ساخت گراف استنادات و پرونده شواهد پلمپ‌شده (`PROPOSAL_RESEARCH_DOSSIER.json`).
+4. **ممیزی بیواستاتیک و هم‌سنجی واحدها (`verify_biostatistics.py` و `generic_comparability_engine.py`):** بررسی فرمول حجم نمونه متناسب با کهن‌الگو و جلوگیری از مقایسه عددی واحدهای ناسازگار (مانند دوز جرمی در برابر تیتر ویروسی).
+5. **نگارش، انسانی‌سازی و گیت‌های پسا-ویرایش (`ProposalReadinessGate`):** بررسی خودکار ترتیب یکنواخت ونکوور، فشرده‌سازی `[1-3]`، فرمت ۶ نویسنده اول و `Sentence case`، ادعاهای بدون منبع، هم‌خوانی اصطلاحات بین بخش‌ها (`verify_cross_section_consistency.py`)، لینتر جدول متغیرهای بخش ۱۱، تطابق زمانی و ساختاری (`بخش ۱۲ ↔ ۲۷`) و حذف تکرار عبارت درون‌جمله‌ای.
+6. **داوری ۷ پرسونایی شناختی و کامپایل رسمی Word (`docx_builder.py`):** ممیزی با ۷ ساب‌ایجنت EGM + `citation-claim-verifier` (تا آستانه $\le 2.0$) و تولید فایل `.docx` با جلد پویای «پیشنهاد طرح پژوهشی»، معادلات بومی OMML، پاک‌سازی بکتیک‌ها، حفظ نام‌های لاتین آکسان‌دار و رندر چپ‌به‌راست (`<w:bidi w:val="0"/>`) مراجع بخش ۲۸.
 
 ---
 
