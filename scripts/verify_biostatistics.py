@@ -623,10 +623,12 @@ class SampleSizeCalculator:
                     raise ValueError("event_rate and p_alloc must be strictly in (0, 1).")
                 events = math.ceil(((z_a + z_b) ** 2) / (p_alloc * (1.0 - p_alloc) * (math.log(hr) ** 2)))
                 total_n = math.ceil(events / event_rate)
+                if dropout > 0:
+                    total_n = math.ceil(total_n / (1.0 - dropout))
                 n_arm = math.ceil(total_n / 2.0)
                 total_n = n_arm * 2
                 eq = r"$$E = \frac{(Z_{1-\alpha/2} + Z_{1-\beta})^2}{p(1-p)(\ln HR)^2}, \quad N = \left\lceil \frac{E}{P_{event}} \right\rceil$$"
-                used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "hr": hr, "event_rate": event_rate, "events": events}
+                used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "hr": hr, "event_rate": event_rate, "events": events, "dropout": dropout}
             elif sub_formula == "paired_crossover":
                 if "sigma_d" not in params and "sigma" not in params:
                     return SampleSizeCalculationResult(
@@ -637,6 +639,8 @@ class SampleSizeCalculator:
                         parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["sigma_d", "delta"]},
                     )
                 sigma_d = float(params.get("sigma_d", params.get("sigma")))
+                if sigma_d <= 0.0:
+                    raise ValueError("sigma_d must be > 0.")
                 delta = float(params.get("delta", params.get("effect_size", 0.0)))
                 if delta <= 0:
                     return SampleSizeCalculationResult(
@@ -647,9 +651,11 @@ class SampleSizeCalculator:
                         parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["delta"]},
                     )
                 total_n = math.ceil((((z_a + z_b) ** 2) * (sigma_d ** 2)) / (delta ** 2))
+                if dropout > 0:
+                    total_n = math.ceil(total_n / (1.0 - dropout))
                 n_arm = total_n
                 eq = r"$$n = \frac{(Z_{1-\alpha/2} + Z_{1-\beta})^2 \sigma_d^2}{\Delta^2}$$"
-                used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "sigma_d": sigma_d, "delta": delta}
+                used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "sigma_d": sigma_d, "delta": delta, "dropout": dropout}
             else:
                 if "sigma" in params and "delta" in params:
                     sigma = float(params["sigma"])
@@ -658,20 +664,25 @@ class SampleSizeCalculator:
                         raise ValueError("sigma and delta must be > 0.")
                     n_arm = math.ceil((2.0 * ((z_a + z_b) ** 2) * (sigma ** 2)) / (delta ** 2))
                     used = {"sub_formula": "two_means", "alpha": alpha, "power": power, "sigma": sigma, "delta": delta}
-                elif "effect_size" in params or "d" in params or "effect_size_d" in params:
-                    effect_size = float(params.get("effect_size") or params.get("effect_size_d") or params.get("d"))
-                    if effect_size <= 0.0:
-                        raise ValueError("effect_size must be > 0.")
-                    n_arm = math.ceil((2.0 * ((z_a + z_b) ** 2)) / (effect_size ** 2))
-                    used = {"sub_formula": "two_means", "alpha": alpha, "power": power, "effect_size": effect_size}
                 else:
-                    return SampleSizeCalculationResult(
-                        study_family=canonical,
-                        formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
-                        total_n=None,
-                        per_arm_n=None,
-                        parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["effect_size_d (or sigma and delta)"]},
+                    raw_es = next(
+                        (params[k] for k in ("effect_size", "effect_size_d", "d") if k in params and params[k] is not None),
+                        None,
                     )
+                    if raw_es is not None:
+                        effect_size = float(raw_es)
+                        if effect_size <= 0.0:
+                            raise ValueError("effect_size must be > 0.")
+                        n_arm = math.ceil((2.0 * ((z_a + z_b) ** 2)) / (effect_size ** 2))
+                        used = {"sub_formula": "two_means", "alpha": alpha, "power": power, "effect_size": effect_size}
+                    else:
+                        return SampleSizeCalculationResult(
+                            study_family=canonical,
+                            formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
+                            total_n=None,
+                            per_arm_n=None,
+                            parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["effect_size_d (or sigma and delta)"]},
+                        )
                 if dropout > 0:
                     n_arm = math.ceil(n_arm / (1.0 - dropout))
                 total_n = n_arm * 2

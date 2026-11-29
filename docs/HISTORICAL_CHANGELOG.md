@@ -6,7 +6,12 @@ This document preserves the comprehensive architectural milestones, version hist
 
 ## Complete Version History
 
-### Version 14.3.8 (Current Release)
+### Version 14.3.9 (Current Release)
+- **P0 Integrity & Gate Closure:** Fixed Persian `--keywords` MeSH extraction key (`mesh` in `run_research_pipeline.py`), wired `has_echo` in `deterministic_proposal_gate.py`, aligned `DETERMINISTIC_GATE_REPORT.json` with `AUDIT_REPORT_SCHEMA.json` (`weighted_score`, `approved`, `stop_reason`, `sections_to_patch`), tightened `DocxBuilder.inspect_docx_file()` (`hard_07_pass` + populated `issues`), and updated `test_v140_cognitive_study_section.py` to the active 3-agent architecture.
+- **P1 Biostatistics, Search & Screener Hardening:** Fixed `sro_aggregator.py` CLI summary keys (`stop_reason`), added `MeSHQueryExpander.last_query_warnings` (`DROPPED_QUERY_TERMS`), fixed `survival_logrank`/`paired_crossover`/`two_means` edge cases in `verify_biostatistics.py`, hardened `_QUANT_METRIC_RE` in `relevance_screener.py`, and preserved pre-existing `RUN_TOKEN_REPORT.json` events in `execute_outer_loop()`.
+- **P2 Documentation & Version Synchronization:** Unified `v14.3.9`, 3-layer lean architecture (`MAX_REVISION_ROUNDS = 2`), and exact MeSH count (`122` descriptors across `8` categories) across `VERSION`, `project_metadata.json`, `SKILL.md`, `README.md`, `docs/`, `references/`, and `resources/`.
+
+### Version 14.3.8
 - **Unified 3-Layer Lean Verification Architecture:** Eliminated split-brain documentation between `SKILL.md`, `plugin_rules_AGENTS.md`, `AUDIT_REPORT_SCHEMA.json` (v2.0), and `agents/professor-namoosi.md` (`stage1_research` -> `stage2_drafting` -> `stage3_critique` with `MAX_REVISION_ROUNDS = 2`).
 - **Fail-Closed Gates & Pipeline Wiring:** Hardened `sro_aggregator.py`, `deterministic_proposal_gate.py`, `verify_biostatistics.py`, `docx_builder.py`, `citation_graph_engine.py`, `biomedical_concept_graph.py`, and `run_research_pipeline.py` (including full `narrative_review` support, `TokenTracker`, and `relevance_screener`).
 

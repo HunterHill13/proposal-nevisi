@@ -1150,8 +1150,61 @@ class DocxBuilder:
         is_strictly_ordered = (h1_numbers == sorted(h1_numbers)) if h1_numbers else False
 
         hard_05_pass = (len(leaked_latex_tokens) == 0) and (omml_elements_count > 0 if source_has_math else True)
-        hard_07_pass = bool(has_bidi and has_expected_font and justified_soft_breaks_count == 0 and first_page_header_suppressed and len(leaked_markdown_tokens) == 0)
-        is_valid = bool(sections_present and subsecs_present and has_bidi and has_expected_font and tables_count >= 1 and not has_duplicate_h1 and is_strictly_ordered and hard_05_pass)
+        tables_ok = (all_tables_have_tblHeader and all_rows_have_cantSplit) if tables_count > 0 else True
+        hard_07_pass = bool(
+            has_bidi
+            and has_expected_font
+            and justified_soft_breaks_count == 0
+            and first_page_header_suppressed
+            and len(leaked_markdown_tokens) == 0
+            and cover_page_present
+            and len(cover_truncated_fields) == 0
+            and len(premature_approval_terms_detected) == 0
+            and tables_ok
+        )
+        is_valid = bool(
+            sections_present
+            and subsecs_present
+            and has_bidi
+            and has_expected_font
+            and tables_count >= 1
+            and not has_duplicate_h1
+            and is_strictly_ordered
+            and hard_05_pass
+            and hard_07_pass
+        )
+
+        issues: List[str] = []
+        if has_duplicate_h1:
+            issues.append("DUPLICATED_SECTION")
+        if not is_strictly_ordered:
+            issues.append("WRONG_SECTION_ORDER")
+        if not sections_present or not subsecs_present:
+            issues.append("MISSING_SECTIONS")
+        if len(leaked_latex_tokens) > 0:
+            issues.append("LEAKED_LATEX_TOKENS")
+        if source_has_math and omml_elements_count == 0:
+            issues.append("MISSING_OMML_EQUATIONS")
+        if len(leaked_markdown_tokens) > 0:
+            issues.append("LEAKED_MARKDOWN_TOKENS")
+        if justified_soft_breaks_count > 0:
+            issues.append("JUSTIFIED_SOFT_BREAKS")
+        if not has_bidi:
+            issues.append("MISSING_BIDI_RTL")
+        if not has_expected_font:
+            issues.append("MISSING_EXPECTED_FONT")
+        if not first_page_header_suppressed:
+            issues.append("FIRST_PAGE_HEADER_NOT_SUPPRESSED")
+        if not cover_page_present:
+            issues.append("MISSING_COVER_PAGE")
+        if tables_count > 0 and not all_tables_have_tblHeader:
+            issues.append("TABLE_MISSING_TBLHEADER")
+        if tables_count > 0 and not all_rows_have_cantSplit:
+            issues.append("TABLE_ROW_MISSING_CANTSPLIT")
+        if len(cover_truncated_fields) > 0:
+            issues.append("COVER_TRUNCATED_FIELDS")
+        if len(premature_approval_terms_detected) > 0:
+            issues.append("PREMATURE_APPROVAL_TERMS")
 
         status = "INSPECTION_PASSED"
         if not is_valid:
@@ -1194,7 +1247,7 @@ class DocxBuilder:
             "font_verified": has_expected_font,
             "hard_05_pass": hard_05_pass,
             "hard_07_pass": hard_07_pass,
-            "issues": []
+            "issues": issues
         }
 
 def main():

@@ -1,4 +1,4 @@
-# Academic Style, Sentence Cadence & Persian Medical Typography Checklist (`v14.3.0`)
+# Academic Style, Sentence Cadence & Persian Medical Typography Checklist (`v14.3.9`)
 
 This reference defines the non-negotiable academic humanization and Persian medical typography standards enforced by `scripts/scientific_academic_humanizer.py` and `scripts/persian_medical_typography_linter.py`.
 

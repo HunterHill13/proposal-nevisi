@@ -182,7 +182,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     print(json.dumps({
         "approved": plan.get("approved", False),
-        "verdict": plan.get("verdict"),
+        "stop_reason": plan.get("stop_reason"),
+        "weighted_score": plan.get("weighted_score"),
+        "blocker_count": plan.get("blocker_count", 0),
         "sections_to_patch": plan.get("sections_to_patch", []),
     }, ensure_ascii=False))
     return 0 if plan.get("approved") else 1

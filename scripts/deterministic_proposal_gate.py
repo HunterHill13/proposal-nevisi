@@ -383,7 +383,7 @@ def run_deterministic_gate(
         ))
 
     echo_res = detect_intra_sentence_phrase_echo(full_md)
-    if echo_res.get("has_echoes"):
+    if echo_res.get("has_echo"):
         for ec in echo_res.get("echoes", [])[:3]:
             defects.append(_defect(
                 2, "Minor", "INTRA_SENTENCE_PHRASE_ECHO",
@@ -437,6 +437,14 @@ def run_deterministic_gate(
         "blocker_count": blocker_count,
         "total_defects": len(defects),
         "passed": blocker_count == 0,
+        "weighted_score": None,
+        "approved": False,
+        "stop_reason": (
+            "DETERMINISTIC_GATE_PASSED_PENDING_CRITICS"
+            if blocker_count == 0
+            else "DETERMINISTIC_GATE_FAILED"
+        ),
+        "sections_to_patch": sorted({d["sec"] for d in defects if d["sec"] > 0}),
         "defects": defects,
     }
     if output_path:

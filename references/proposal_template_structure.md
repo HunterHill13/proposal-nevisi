@@ -1,4 +1,4 @@
-# Official 28-Section Pajooheshyar Proposal Template Structure (`v14.3.0`)
+# Official 28-Section Pajooheshyar Proposal Template Structure (`v14.3.9`)
 
 This document defines the canonical, non-negotiable 28-section structure of the Iranian Ministry of Health (*Pajooheshyar*) medical research proposal portal, synchronized with `scripts/core_policies.py` (`MANDATORY_28_SECTIONS`).
 

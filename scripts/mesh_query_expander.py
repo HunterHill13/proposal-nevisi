@@ -892,6 +892,8 @@ PERSIAN_TO_CONCEPT_MAP: List[Tuple[str, str]] = [
 class MeSHQueryExpander:
     """Intelligent Multi-Domain MeSH thesaurus and two-tier search query planner."""
 
+    last_query_warnings: List[str] = []
+
     @classmethod
     def map_concept_to_mesh(cls, concept_or_term: str) -> Optional[Dict[str, Any]]:
         """Maps any concept key, English term, or raw string to a standardized MeSH descriptor record."""
@@ -994,6 +996,7 @@ class MeSHQueryExpander:
         Block 3 (Outcome / Mechanism / Diagnostic / Delivery / Secondary Agent).
         Guarantees 0% false cancer fallback for non-cancer topics.
         """
+        cls.last_query_warnings = []
         b1_cats = {"disease", "organism"}
         b2_cats = {"pharmacology", "therapy", "health_economics"}
         b3_cats = {"mechanism", "diagnostic", "delivery"}
@@ -1056,6 +1059,11 @@ class MeSHQueryExpander:
             key=lambda t: (-len(t.split()), -len(t)),
         )
         selected_tokens = prioritized_tokens[:MAX_CANDIDATE_TOKENS]
+        dropped_tokens = prioritized_tokens[MAX_CANDIDATE_TOKENS:]
+        if dropped_tokens:
+            cls.last_query_warnings.append(
+                f"DROPPED_QUERY_TERMS: Candidate tokens exceeded MAX_CANDIDATE_TOKENS={MAX_CANDIDATE_TOKENS}; dropped {dropped_tokens}"
+            )
 
         for tok in selected_tokens:
             tok_l = tok.lower()
@@ -1093,6 +1101,11 @@ class MeSHQueryExpander:
                 f"No valid MeSH descriptors or English biomedical tokens could be mapped from topic: '{text_or_topic}'"
             )
 
+        if len(blocks) > 3:
+            cls.last_query_warnings.append(
+                f"DROPPED_QUERY_TERMS: Concept blocks capped at 3; omitted {blocks[3:]}"
+            )
+
         return " AND ".join(blocks[:3])
 
     @classmethod
@@ -1105,6 +1118,7 @@ class MeSHQueryExpander:
         Builds Tier 2 Broad Fallback Query capped at <= 3 clauses in B1 -> B2 -> B3 priority order.
         Guarantees 0% cancer fallback.
         """
+        cls.last_query_warnings = []
         b1_cats = {"disease", "organism"}
         b2_cats = {"pharmacology", "therapy", "health_economics"}
         b3_cats = {"mechanism", "diagnostic", "delivery"}

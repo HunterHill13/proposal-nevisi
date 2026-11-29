@@ -1,7 +1,7 @@
 {
   "project_name": "proposal-nevisi",
-  "engine_version": "14.3.8",
-  "version_display": "v14.3.8",
+  "engine_version": "14.3.9",
+  "version_display": "v14.3.9",
   "release_channel": "stable",
   "semantic_release_date": "2026-11-29",
   "architecture": {

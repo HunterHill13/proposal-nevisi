@@ -44,7 +44,9 @@ _RESULTS_SECTION_RE = re.compile(
 )
 
 _QUANT_METRIC_RE = re.compile(
-    r"(?:IC50|EC50|GI50|LC50|p\s*[<≤=]\s*0\.\d+|OR\s*[:=]\s*\d+(?:\.\d+)?|HR\s*[:=]\s*\d+(?:\.\d+)?|"
+    r"(?:\b(?:IC50|EC50|GI50|LC50)\s*(?:[:=≈~]|\bof\b|\bwas\b)?\s*\d+(?:\.\d+)?(?:\s*(?:uM|µM|μM|mM|nM|mg/ml|ug/ml|µg/ml|μg/ml|mg/kg|%))?|"
+    r"\bp\s*[<≤=]\s*0\.\d+|"
+    r"\b(?:AOR|OR|HR|AUC|CI)\s*[:=]\s*\d+(?:\.\d+)?|"
     r"\b\d+(?:\.\d+)?\s*(?:uM|µM|μM|mM|nM|mg/ml|ug/ml|µg/ml|μg/ml|mg/kg|%))",
     re.IGNORECASE,
 )
@@ -226,22 +228,23 @@ def extract_scoped_quantitative_findings(
                 if _near_reagent_stoplist(tokens, tok_idx, window=8):
                     continue
                 val_low = val_str.lower()
-                if val_low.startswith("ic50"):
-                    metric_name = "IC50"
-                elif val_low.startswith("ec50"):
-                    metric_name = "EC50"
-                elif val_low.startswith("gi50"):
-                    metric_name = "GI50"
-                elif val_low.startswith("lc50"):
-                    metric_name = "LC50"
+                if val_low.startswith(("ic50", "ec50", "gi50", "lc50")):
+                    metric_name = val_str[:4].upper()
+                    num_m = re.match(
+                        r"^(?:IC50|EC50|GI50|LC50)\s*(?:[:=≈~]|\bof\b|\bwas\b)?\s*(\d+(?:\.\d+)?(?:\s*(?:uM|µM|μM|mM|nM|mg/ml|ug/ml|µg/ml|μg/ml|mg/kg|%))?)",
+                        val_str,
+                        re.IGNORECASE,
+                    )
+                    if num_m:
+                        val_str = num_m.group(1).strip()
                 elif val_low.startswith("p"):
                     metric_name = "p_value"
+                elif val_low.startswith("aor"):
+                    metric_name = "AOR"
                 elif val_low.startswith("or"):
                     metric_name = "OR"
                 elif val_low.startswith("hr"):
                     metric_name = "HR"
-                elif val_low.startswith("aor"):
-                    metric_name = "AOR"
                 elif val_low.startswith("auc"):
                     metric_name = "AUC"
                 elif val_low.startswith("ci"):

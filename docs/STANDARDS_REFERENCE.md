@@ -112,7 +112,7 @@ clinical_rct  in_vivo     in_vitro   health_systems epidemiological diagnostic  
 
 ## 3. MeSH Query Expansion & Dual-Path Balanced Search
 
-The search engine (`scripts/mesh_query_expander.py` and `scripts/generic_search_planner.py`) incorporates **119 standardized MeSH descriptors across 19 specialized branches**:
+The search engine (`scripts/mesh_query_expander.py` and `scripts/generic_search_planner.py`) incorporates **122 standardized MeSH descriptors across 8 specialized categories**:
 1. **Oncology & Hematology:** Neoplasms, Carcinoma, Leukemia, Apoptosis, Antineoplastic Agents.
 2. **Cardiovascular Medicine:** Myocardial Infarction, Heart Failure, Hypertension, Atherosclerosis.
 3. **Nephrology & Urology:** Acute Kidney Injury, Renal Insufficiency Chronic, Glomerulonephritis.
@@ -156,7 +156,7 @@ Documents compiled by `scripts/docx_builder.py` conform to the official Pajoohes
 
 ## 5. Quality Rubric & Hard Gates (HARD-01 to HARD-07)
 
-Evaluations performed by `resources/rubrics/professor-namoosi-rubric.md` and the 7-subagent study section enforce the following binary rejection red lines:
+Evaluations performed by `resources/rubrics/professor-namoosi-rubric.md` and the 3-layer lean verification architecture (`professor-namoosi` + 2 parallel critics: `scientific-methodology-critic` & `claim-evidence-entailment-auditor`) enforce the following binary rejection red lines:
 
 - **`HARD-01: DATA_INVARIANT_VIOLATION`**: Modifying, rounding, hallucinating, or introducing ungrounded numbers (doses, $IC_{50}$ concentrations, test statistics, $p$-values, adjusted odds ratios, epidemiological statistics, or reference IDs).
 - **`HARD-02: PHANTOM_CITATION_VIOLATION`**: Any synthetic reference, citation lacking a verifiable PMID or DOI, or paper nonexistent in PubMed/Europe PMC.

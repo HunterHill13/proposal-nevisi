@@ -148,7 +148,7 @@ class MasterResearchPipeline:
                     ents = MeSHQueryExpander.extract_mesh_entities(" ".join(unique_terms))
                     for ent in ents:
                         if isinstance(ent, dict):
-                            mt = ent.get("mesh_term") or ent.get("descriptor") or ""
+                            mt = ent.get("mesh") or ent.get("mesh_term") or ent.get("descriptor") or ""
                             if mt and not re.search(r'[\u0600-\u06FF]', mt):
                                 ascii_terms.append(mt)
                 except Exception:
@@ -1598,6 +1598,23 @@ class MasterResearchPipeline:
         res["revision_patch_plan_path"] = sro_path
 
         token_rep_path = os.path.join(self.output_dir, "RUN_TOKEN_REPORT.json")
+        if os.path.exists(token_rep_path):
+            try:
+                with open(token_rep_path, "r", encoding="utf-8") as tf:
+                    existing_tok = json.load(tf)
+                if isinstance(existing_tok, dict):
+                    tracker.events = list(existing_tok.get("events") or [])
+                    if existing_tok.get("budget_ceiling_tokens"):
+                        tracker.budget_ceiling_tokens = int(existing_tok["budget_ceiling_tokens"])
+            except Exception:
+                pass
+        tracker.record(
+            stage="outer_loop_deterministic_python",
+            model_tier="python_zero_token",
+            input_tokens=0,
+            cached_tokens=0,
+            output_tokens=0,
+        )
         tracker.save(token_rep_path)
         res["run_token_report_path"] = token_rep_path
         mgr = res.get('mock_grant_review', {})

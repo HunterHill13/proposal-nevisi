@@ -1,6 +1,6 @@
-# Plugin Governance Rules: Professor Namoosi & Proposal-Nevisi (`v14.3.8`)
+# Plugin Governance Rules: Professor Namoosi & Proposal-Nevisi (`v14.3.9`)
 
-This plugin provides the **Proposal-Nevisi (`v14.3.8`)** biomedical research proposal writing engine and its 3-layer lean cognitive ecosystem (`professor-namoosi`, `scientific-methodology-critic`, and `claim-evidence-entailment-auditor`).
+This plugin provides the **Proposal-Nevisi (`v14.3.9`)** biomedical research proposal writing engine and its 3-layer lean cognitive ecosystem (`professor-namoosi`, `scientific-methodology-critic`, and `claim-evidence-entailment-auditor`).
 
 ## 1. Mandatory Startup Protocol
 1. Read `SKILL.md` in the installed skill directory.

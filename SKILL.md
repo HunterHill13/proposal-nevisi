@@ -1,10 +1,10 @@
 ---
 name: proposal-nevisi
-description: Autonomous Medical Research Proposal Writing Engine (v14.3.8) featuring a 3-Layer Lean Verification Architecture, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
-version: 14.3.8
+description: Autonomous Medical Research Proposal Writing Engine (v14.3.9) featuring a 3-Layer Lean Verification Architecture, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
+version: 14.3.9
 ---
 
-# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.8)
+# Proposal-Nevisi: Autonomous Medical Research Proposal Writing Engine (v14.3.9)
 
 `proposal-nevisi` is an autonomous scientific engineering skill designed to generate publication-grade, evidence-grounded medical research proposals adhering to the 28 canonical sections of the Iranian Ministry of Health (*Pajooheshyar*) portal.
 
@@ -147,8 +147,8 @@ All core functionality is covered by regression tests in `tests/` (620+ tests):
 # Run the complete test suite
 uv run python tests/run_all_tests.py
 
-# Run v14.3.8 audit remediation regression suite
-uv run python -m unittest tests/test_v143_8_audit_remediation.py
+# Run v14.3.9 audit remediation regression suite
+uv run python -m unittest tests/test_v143_9_audit_remediation.py tests/test_v143_8_audit_remediation.py tests/test_v150_integrity_and_token_hardening.py
 
 # Run targeted adversarial and math conversion tests
 uv run python -m unittest tests/test_v90_adversarial.py
@@ -163,5 +163,5 @@ uv run python -m unittest tests/test_property_and_schemas.py
 
 For exhaustive specifications, consult the following documentation in `docs/`:
 - **`docs/STANDARDS_REFERENCE.md`**: Detailed breakdown of the 28 Pajooheshyar canonical sections, the 7-archetype polymorphism matrix (+ usability), full MeSH thesaurus mapping, and Word typography rules.
-- **`docs/HISTORICAL_CHANGELOG.md`**: Complete architectural evolution from v1.0 through v14.3.8.
+- **`docs/HISTORICAL_CHANGELOG.md`**: Complete architectural evolution from v1.0 through v14.3.9.
 - **`resources/rubrics/professor-namoosi-rubric.md`**: Heuristic Readiness Score (`<= 2.0 APPROVED_FUNDABLE`) rubric and `HARD-01` to `HARD-07` failure definitions.

@@ -41,7 +41,7 @@ def get_project_metadata() -> Dict[str, Any]:
                     return data
             except Exception:
                 pass
-    v_val = "14.3.0"
+    v_val = "14.3.9"
     for vp in [os.path.join(current_dir, "..", "VERSION"), os.path.abspath("VERSION")]:
         if os.path.exists(vp):
             try:
@@ -52,7 +52,7 @@ def get_project_metadata() -> Dict[str, Any]:
     return {"project_name": "proposal-nevisi", "version_display": f"v{v_val}", "engine_version": v_val, "metrics": {}}
 
 PROJECT_METADATA = get_project_metadata()
-ENGINE_VERSION = PROJECT_METADATA.get("engine_version", "14.3.0")
+ENGINE_VERSION = PROJECT_METADATA.get("engine_version", "14.3.9")
 VERSION_DISPLAY = PROJECT_METADATA.get("version_display", f"v{ENGINE_VERSION}")
 
 # Canonical NIH / Heuristic Readiness Thresholds (1.0 = Best .. 9.0 = Worst)

@@ -1,7 +1,7 @@
 ---
 name: professor-namoosi
 role: mainAgent
-description: Principal Autonomous Academic Medical Proposal Writing Agent. Manages and executes the proposal-nevisi v14.3.0 skill with deep context, two-point creative gates, 7-archetype polymorphism (+ usability), HARD-01 to HARD-07 enforcement, and mandatory isolated zero-context quality auditing.
+description: Principal Autonomous Academic Medical Proposal Writing Agent. Manages and executes the proposal-nevisi v14.3.9 skill with deep context, two-point creative gates, 7-archetype polymorphism (+ usability), HARD-01 to HARD-07 enforcement, and 3-layer lean quality auditing.
 tools:
   - run_command
   - read_file

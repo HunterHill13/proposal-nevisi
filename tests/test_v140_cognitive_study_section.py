@@ -103,22 +103,17 @@ class TestV140SubagentManifests(unittest.TestCase):
         ]
         self.agents_dir = None
         for c in candidates:
-            if os.path.exists(c) and os.path.exists(os.path.join(c, "grant-significance-innovation.md")):
+            if os.path.exists(c) and os.path.exists(os.path.join(c, "professor-namoosi.md")):
                 self.agents_dir = c
                 break
         if not self.agents_dir:
             self.agents_dir = candidates[0]
 
-    def test_all_seven_subagents_exist(self):
+    def test_all_active_three_layer_agents_exist(self):
         expected_agents = [
-            "grant-significance-innovation.md",
-            "grant-methodology-biostatistics.md",
-            "grant-evidence-entailment.md",
-            "grant-feasibility-logistics.md",
-            "grant-ethics-lay-advocate.md",
-            "grant-academic-style-voice.md",
-            "grant-study-section-sro.md",
-            "citation-claim-verifier.md"
+            "professor-namoosi.md",
+            "scientific-methodology-critic.md",
+            "claim-evidence-entailment-auditor.md",
         ]
         for ag in expected_agents:
             ag_path = os.path.join(self.agents_dir, ag)
@@ -127,25 +122,30 @@ class TestV140SubagentManifests(unittest.TestCase):
                 content = f.read()
             self.assertIn("---", content, f"Agent missing YAML frontmatter: {ag}")
             self.assertIn("name:", content)
-            self.assertIn("tools:", content)
+            self.assertIn("description:", content)
+            if ag == "professor-namoosi.md":
+                self.assertIn("tools:", content)
 
-    def test_methodology_has_run_command_tool(self):
-        meth_path = os.path.join(self.agents_dir, "grant-methodology-biostatistics.md")
+    def test_methodology_critic_references_biostatistics_and_slices(self):
+        meth_path = os.path.join(self.agents_dir, "scientific-methodology-critic.md")
         with open(meth_path, "r", encoding="utf-8") as f:
             content = f.read()
-        self.assertIn("run_command", content)
-        self.assertIn("verify_biostatistics.py", content)
+        self.assertIn("BIOSTATS_REPORT.json", content)
+        self.assertIn("Defect-Only JSON", content)
 
+    def test_entailment_auditor_and_orchestrator_manifests(self):
+        """Verifies claim-evidence-entailment-auditor, professor-namoosi, and EGM voice evaluator."""
+        ent_path = os.path.join(self.agents_dir, "claim-evidence-entailment-auditor.md")
+        with open(ent_path, "r", encoding="utf-8") as f:
+            ent_content = f.read()
+        self.assertIn("EVIDENCE_CARDS.json", ent_content)
+        self.assertIn("claim-evidence-entailment-auditor", ent_content)
 
-    def test_academic_style_voice_reviewer_and_evaluator(self):
-        """Verifies grant-academic-style-voice agent definition and EGM evaluator."""
-        voice_path = os.path.join(self.agents_dir, "grant-academic-style-voice.md")
-        self.assertTrue(os.path.exists(voice_path), f"Voice reviewer agent missing: {voice_path}")
-        with open(voice_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        self.assertIn("grant-academic-style-voice", content)
-        self.assertIn("Academic Humanizer", content)
-        self.assertIn("read_file", content)
+        orch_path = os.path.join(self.agents_dir, "professor-namoosi.md")
+        with open(orch_path, "r", encoding="utf-8") as f:
+            orch_content = f.read()
+        self.assertIn("professor-namoosi", orch_content)
+        self.assertIn("deterministic_proposal_gate.py", orch_content)
 
         # Test evaluation with clean text
         sections = {

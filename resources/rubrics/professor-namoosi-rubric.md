@@ -1,7 +1,7 @@
 # Objective Quality & Scientific Rubric: Professor Namoosi (v14.2.0)
 ## Objective Evaluation Criteria for Isolated Proposal Quality Auditing
 
-> **Scope:** This document is the exclusive and binding evaluation rubric executed by the isolated zero-context auditor subagent (`professor-namoosi-auditor`).  
+> **Scope:** This document is the exclusive and binding evaluation rubric executed by the 3-layer lean verification architecture (`professor-namoosi` + `scientific-methodology-critic` + `claim-evidence-entailment-auditor` + `sro_aggregator.py`, v14.3.9).  
 > **Zero-Context Mandate:** The isolated auditor operates with zero conversational memory, auditing exclusively the physical artifacts on disk (`output/[topic_slug]/proposal.md` and `proposal.docx`) against the binary hard constraints and qualitative criteria defined below.
 
 ---
@@ -57,5 +57,5 @@ Once all Hard Constraints pass, the isolated auditor verifies the following crit
 - [ ] Rigorous orthographic hygiene: zero-width non-joiners (ZWNJ) preserved, zero raw machine em-dashes.
 
 ### 2.6. Consensus Heuristic Readiness Score
-- [ ] Consensus score calculated across the 6 study section dimensions.
+- [ ] Consensus score calculated across the 2 parallel sliced critics and Layer 1 deterministic gate (`sro_aggregator.py`, `MAX_REVISION_ROUNDS = 2`).
 - [ ] **Approval Threshold:** Heuristic Readiness Score $\le 2.0$ (Exceptional $\le 1.5$) with **0 Blocker flaws**.
