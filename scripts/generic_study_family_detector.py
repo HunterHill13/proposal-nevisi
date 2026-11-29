@@ -29,7 +29,7 @@ class StudyFamilyDetector:
         ]
         found = []
         for p in patterns:
-            found.extend(re.findall(p, text, re.IGNORECASE))
+            found.extend(m.upper() for m in re.findall(p, text, re.IGNORECASE))
         return list(set(found))
 
     @staticmethod
@@ -125,8 +125,8 @@ class StudyFamilyDetector:
             research_groups.add(str(inst).strip().lower())
 
         pub_count = len(studies)
-        # Calculate true independent evidence streams: distinct combination of cohort, research group, and family
-        independent_streams = min(unique_families, max(len(cohorts), 1) if cohorts else unique_families)
+        # True independent evidence streams equal unique clustered families
+        independent_streams = unique_families
 
         # Build explicit NON_INDEPENDENT_EVIDENCE registry for multi-paper families (Prompt Pt 13)
         non_independent_flags = []

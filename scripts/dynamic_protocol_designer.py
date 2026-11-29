@@ -80,6 +80,12 @@ STUDY_TIMELINE_TEMPLATES = {
         ("فاز ۴: پایلوت و تکمیل ماتریس استخراج داده JBI و سنجش توافق کاپا", 6, 9),
         ("فاز ۵: سنتز مضمونی و کمی نگاشت شواهد و نگارش مقاله نهایی", 9, 12)
     ],
+    "NARRATIVE_REVIEW": [
+        ("فاز ۱: تدوین پرسش پژوهش، استراتژی کلیدواژه/MeSH و معیارهای SANRA", 1, 2),
+        ("فاز ۲: جستجوی شفاف در پایگاه‌های PubMed, Scopus, Embase, WoS و منابع مرجع", 2, 4),
+        ("فاز ۳: غربالگری و استخراج ماتریس مقایسه مطالعات (همسو و متعارض)", 4, 7),
+        ("فاز ۴: سنتز نقلی ساختاریافته و بازبینی نهایی چک‌لیست SANRA", 7, 10)
+    ],
     "USABILITY_AND_DIGITAL_HEALTH": [
         ("فاز ۱: تدوین سناریوهای تکلیف و بومی‌سازی چک‌لیست نیلسن/SUS و کد اخلاق", 1, 2),
         ("فاز ۲: اجرای ارزیابی اکتشافی توسط متخصصان فاکتورهای انسانی (n=5..10)", 2, 4),
@@ -113,7 +119,7 @@ class DynamicProtocolDesigner:
         """Extracts structured variable rows strictly aligned to the resolved study archetype."""
         archetype = classify_study_archetype(model_dict)
         is_lab = archetype in ("in_vitro", "in_vivo")
-        is_review = (archetype == "scoping_review")
+        is_review = archetype in ("scoping_review", "narrative_review")
         is_usability = (archetype == "usability")
         is_health_sys = (archetype == "health_systems")
         is_diagnostic = (archetype == "diagnostic")
@@ -367,6 +373,7 @@ class DynamicProtocolDesigner:
             arch = classify_study_archetype({"framework": fw_key})
             arch_fallback = {
                 "scoping_review": "SCOPING_REVIEW",
+                "narrative_review": "NARRATIVE_REVIEW",
                 "usability": "USABILITY_AND_DIGITAL_HEALTH",
                 "health_systems": "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
                 "epidemiological": "EPIDEMIOLOGICAL_OBSERVATIONAL",
@@ -636,6 +643,16 @@ class DynamicProtocolDesigner:
                 "parameter_audit": param_audit,
                 "pilot_required": False
             }
+        elif framework in ["NARRATIVE_REVIEW"]:
+            return {
+                "design_type": "NARRATIVE_REVIEW",
+                "status": "SANRA_SATURATION_APPLIED",
+                "formula_or_standard": "SANRA 2019 Narrative Synthesis & Conceptual Literature Saturation (alpha/power not applicable)",
+                "alpha": None,
+                "power": None,
+                "parameter_audit": param_audit,
+                "pilot_required": False
+            }
         elif framework in ["SCOPING_REVIEW", "EVIDENCE_SYNTHESIS"]:
             return {
                 "design_type": "SCOPING_REVIEW",
@@ -666,10 +683,23 @@ class DynamicProtocolDesigner:
                 "pilot_required": False
             }
         elif framework == "CLINICAL_TRIAL":
+            eff = stat_inputs.get("effect_size") or stat_inputs.get("d")
+            p1 = stat_inputs.get("p1") or stat_inputs.get("baseline_event_rate")
+            if eff is None and p1 is None:
+                return {
+                    "design_type": "CLINICAL_TRIAL",
+                    "status": "SAMPLE_SIZE_REQUIRES_INPUT",
+                    "missing_parameters": ["effect_size_d_or_baseline_proportions", "attrition_rate"],
+                    "formula_or_standard": "Two-Arm Superiority Formula n = 2(Z_alpha + Z_beta)^2 / d^2",
+                    "alpha": 0.05,
+                    "power": 0.80,
+                    "parameter_audit": param_audit,
+                    "pilot_required": True,
+                }
             return {
                 "design_type": "CLINICAL_TRIAL",
                 "status": "SAMPLE_SIZE_COMPUTED",
-                "formula_or_standard": "Two-Arm Superiority Formula n = 2(Z_alpha + Z_beta)^2 / d^2 (n=64/arm, N=128 at d=0.50)",
+                "formula_or_standard": "Two-Arm Superiority Formula n = 2(Z_alpha + Z_beta)^2 / d^2",
                 "alpha": 0.05,
                 "power": 0.80,
                 "parameter_audit": param_audit,

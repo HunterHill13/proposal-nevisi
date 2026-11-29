@@ -104,7 +104,7 @@ class GraphEntailmentGate:
 
         # 2. Citation Verification
         # Find PMIDs like [PMID: 12345] or (PMID: 12345) or PMID 12345
-        pmid_matches = re.findall(r'PMID[\s:]*(\d{7,8})', clean_sent, re.IGNORECASE)
+        pmid_matches = re.findall(r'PMID[\s:]*(\d{1,9})', clean_sent, re.IGNORECASE)
         # Find DOIs like 10.xxxx/...
         doi_matches = re.findall(r'10\.\d{4,9}/[-._;()/:A-Za-z0-9]+', clean_sent)
 
@@ -124,17 +124,25 @@ class GraphEntailmentGate:
             else:
                 verified_citations.append(f"DOI:{clean_doi}")
 
-        # 3. Information Density Scoring
-        # Density ratio: proportion of words that are substantive medical/quantitative tokens
+        # 3. Information Density Scoring (bilingual-aware)
         words = re.findall(r'\b\w+\b', clean_sent)
-        num_matches = re.findall(r'\b\d+(?:\.\d+)?(?:%|nM|µM|uM|mM|mg/kg|mg/ml|Gy)?\b', clean_sent)
+        genuine_quant_matches = re.findall(
+            r'(?:\b\d+(?:\.\d+)?\s*(?:%|nM|µM|μM|uM|mM|mg/kg|mg/ml|µg/ml|μg/ml|Gy)\b|'
+            r'\bp\s*[<≤=]\s*0\.\d+|\b(?:CI|OR|HR|RR|AOR)\s*[:=]\s*\d+(?:\.\d+)?|\bn\s*=\s*\d+)',
+            clean_sent,
+            re.IGNORECASE,
+        )
+        persian_substantive = [w for w in words if re.search(r'[\u0600-\u06FF]', w) and len(w) >= 4]
+        is_persian_dominant = len(persian_substantive) >= max(2, len(words) * 0.25)
 
         density_score = 0.5
         if words:
-            dense_tokens = len(num_matches) + len(verified_citations)
+            dense_tokens = len(genuine_quant_matches) + len(verified_citations)
             for w in words:
                 if w.lower() in self.known_entities:
                     dense_tokens += 1
+            if is_persian_dominant:
+                dense_tokens += max(0, len(persian_substantive) // 3)
             density_score = min(1.0, dense_tokens / max(1, len(words) * 0.35))
 
         status = "ACCEPT"
@@ -144,7 +152,7 @@ class GraphEntailmentGate:
             status = "REJECT"
             reasons.append(f"Unverified or fabricated citations detected: {', '.join(invalid_citations)}")
 
-        if is_fluff and not num_matches and not verified_citations:
+        if is_fluff and not genuine_quant_matches and not verified_citations:
             status = "REJECT" if status != "REJECT" else status
             reasons.append("Generic low-information AI boilerplate without quantitative grounding")
 
@@ -160,7 +168,11 @@ class GraphEntailmentGate:
 
     def audit_section(self, section_name: str, text: str) -> Dict[str, Any]:
         """Audits an entire proposal section across all sentences."""
-        sentences = re.split(r'(?<=[.!?])\s+|\n\n+', text)
+        sentences = re.split(
+            r'(?:\n\n+|(?<=[!؟])\s+|(?<!\d)(?<!\bet al)(?<!\bvs)(?<!\bFig)(?<!\bDr)\.\s+)',
+            text,
+            flags=re.IGNORECASE,
+        )
         audited = []
         rejected = []
         fluff_count = 0

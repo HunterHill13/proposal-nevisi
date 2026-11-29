@@ -199,7 +199,7 @@ $n = \frac{z^2 p (1-p)}{d^2} \times DEFF$
 
     def test_08_mock_grant_review_panel_egm_integration(self):
         """Test 8: MockGrantReviewPanel executes Tier 1 and Tier 2 with EGM study section."""
-        panel_res = MockGrantReviewPanel.conduct_panel_review(self.sample_complete_proposal, {})
+        panel_res = MockGrantReviewPanel.conduct_panel_review(self.sample_complete_proposal, {}, include_legacy_egm=True)
         self.assertIsInstance(panel_res, PanelReviewResult)
         self.assertIsNotNone(panel_res.egm_study_section)
         self.assertIn("overall_nih_score", panel_res.egm_study_section)
@@ -225,6 +225,7 @@ $n = \frac{z^2 p (1-p)}{d^2} \times DEFF$
             "research_title_fa": "ارزیابی اثربخشی راهکارهای مداخله‌ای در کاهش هزینه‌های کمرشکن سلامت (CHE) در بیماران مبتلا به نئوپلاسم",
             "framework": "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
             "domain": "health_economics_and_policy",
+            "include_legacy_egm": True,
             "max_iterations": 10
         }
         remediation_res = IterativeRemediationEngine.remediate_proposal(
@@ -249,6 +250,7 @@ $n = \frac{z^2 p (1-p)}{d^2} \times DEFF$
             "title_en": "Evaluation of Catastrophic Health Expenditure in Cancer",
             "framework": "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
             "domain": "health_economics_and_policy",
+            "include_legacy_egm": True,
             "max_iterations": 10
         }
         res = ProposalGenerator.generate_and_save(data, md_file, docx_file, format="28")

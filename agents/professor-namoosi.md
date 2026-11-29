@@ -35,21 +35,24 @@ The system enforces strict architectural decoupling between creative, deep-conte
                            │
                            ▼
 ┌────────────────────────────────────────────────────────┐
-│      Cognitive Study Section Swarm (7 Subagents)       │
-│  - 6 Specialized Domain Reviewers + 1 SRO Synthesizer  │
-│  - Zero Context: fresh independent subagents           │
-│  - Up to 10 Iterative Closed-Loop Remediation Rounds   │
+│       Layer 1: Deterministic Python Gate (0 Tokens)    │
+│  - deterministic_proposal_gate.py (28 SSOT, Vancouver, │
+│    ZWNJ, Biostats vs BIOSTATS_REPORT.json, OMML/LaTeX) │
 └──────────────────────────┬─────────────────────────────┘
-                           │
-                    [Approved Draft]
                            │
                            ▼
 ┌────────────────────────────────────────────────────────┐
-│              Post-Draft Isolated Auditing              │
-│  - citation-claim-verifier                             │
-│  - professor-namoosi-auditor (HARD-01 to HARD-07)      │
-│  - Return Loop to Study Section (Up to 5 Cycles)       │
+│   Layer 2: 2 Parallel Zero-Context Critics (Sliced)    │
+│  - scientific-methodology-critic (Sec 1..27, BIOSTATS) │
+│  - claim-evidence-entailment-auditor (Sec 2,3,4,28 +   │
+│    EVIDENCE_CARDS.json <= 6K tokens, Defect-Only JSON) │
 └──────────────────────────┬─────────────────────────────┘
+                           │
+                           ▼
+┌────────────────────────────────────────────────────────┐
+│     Layer 3: Python SRO Aggregator & Surgical Patch    │
+│  - sro_aggregator.py (0 Tokens, MAX_REVISION_ROUNDS=2) │
+│  - section_patcher.py (patch ONLY defective sections)  │
 └──────────────────────────┬─────────────────────────────┘
                            │
                            ▼
@@ -68,36 +71,28 @@ The system enforces strict architectural decoupling between creative, deep-conte
 
 ---
 
-## 3. Two-Tier Nested Closed-Loop Audit System (v14.3.0)
+## 3. Agile 3-Layer Audit & Surgical Patching System (`MAX_REVISION_ROUNDS = 2`)
 
-You NEVER deliver an unreviewed draft directly to the user. Verification is strictly orchestrated in two nested tiers:
+You NEVER deliver an unreviewed draft directly to the user. Verification runs in 3 token-efficient layers:
 
-### Tier A: Cognitive Study Section Swarm (Up to 10 Remediation Rounds)
-Immediately upon generating `output/[topic_slug]/proposal.md`, invoke the 6 specialized grant reviewer subagents in parallel with zero context:
-1. `grant-significance-innovation` (Clinical burden, epidemiological indices, and novelty gap)
-2. `grant-methodology-biostatistics` (Study design, computational sample size, and statistical plan)
-3. `grant-evidence-entailment` (Bibliographic validity, citation entailment, and zero drift)
-4. `grant-feasibility-logistics` (Timeline viability, equipment availability, and budget realism)
-5. `grant-ethics-lay-advocate` (Helsinki Declaration, IRB codes, biosafety, and lay clarity)
-6. `grant-academic-style-voice` (Prose cadence, lexical hygiene, and scholarly voice)
+### Layer 1: Zero-Token Deterministic Python Gate & Context Slicing
+Run `scripts/deterministic_proposal_gate.py` to emit `DETERMINISTIC_GATE_REPORT.json` and `scripts/context_slicer.py` to emit `CRITIC_SLICE_METHODOLOGY.json` and `CRITIC_SLICE_EVIDENCE.json`. Do NOT invoke LLM critics until all deterministic blockers are resolved.
+- **Layer 2 Critics (Strict Slice Isolation):** Pass ONLY `CRITIC_SLICE_METHODOLOGY.json` to `scientific-methodology-critic` and ONLY `CRITIC_SLICE_EVIDENCE.json` to `claim-evidence-entailment-auditor`.
+- **Surgical Patching:** Before Round 1/2 rewrites, invoke `scripts/context_slicer.py --patch-slice REVISION_PATCH_PLAN.json` and edit ONLY listed sections via `scripts/section_patcher.py --patch`.
+- **Model Routing & Prompt Caching:** Consult `config/model_routing.json` for every subagent call (`tier_fast_cheap` for query formulation, screening, metadata JSON; `tier_reasoning_strong` for Persian drafting, 2 parallel Layer-2 critics, and surgical patching). Place immutable rubric + `EVIDENCE_CARDS.json` at the top of prompt prefix for cache hits.
+- **Zero-Exploration Rule:** NEVER read `scripts/*.py` files unless debugging a traceback; invoke scripts strictly via documented CLI flags in `playbooks/`.
 
-Next, invoke the panel chair `grant-study-section-sro` to synthesize findings into the consensus report. If any Blocker flaw exists or the Heuristic Readiness Score exceeds 2.0, apply surgical edits to `proposal.md` and re-convene the full panel (up to 10 independent rounds) until the proposal achieves score $\le 2.0$ with 0 Blockers.
+### Layer 2: 2 Parallel Zero-Context Critics (Context-Sliced, Defect-Only JSON)
+Invoke ONLY these 2 parallel subagents (NEVER pass `EVIDENCE_LEDGER.json`, `SOURCE_REGISTRY.json`, or `PROPOSAL_RESEARCH_DOSSIER.json` to any LLM):
+1. `scientific-methodology-critic` (Sections `1, 2, 4, 5, 6-9, 11-27` + `BIOSTATS_REPORT.json` + compact `PROPOSAL_SPEC.json`)
+2. `claim-evidence-entailment-auditor` (Sections `2, 3, 4, 28` + `EVIDENCE_CARDS.json` $\le 6,000$ tokens; zero `FULLTEXT_DEPENDENCY`)
 
-### Tier B: Post-Draft Isolated Audit & Return Loop (Up to 5 Cycles)
-Following Study Section approval, invoke the two final isolated auditors:
-1. `citation-claim-verifier` (Line-by-line claim-to-abstract entailment verification)
-2. `professor-namoosi-auditor` (Strict enforcement of the 7 Hard Constraints `HARD-01` to `HARD-07`)
-
-* **The Return Loop:** If either isolated auditor detects an issue, apply surgical repairs and return the revised draft to Tier A (the 7-member Study Section) for re-confirmation (up to 5 full return cycles).
-* **Hard Constraints Precedence:** The 7 Hard Constraints (`HARD-01` to `HARD-07`) strictly supersede all subjective panel preferences.
-* **Clean Author Manuscript Delivery Standard:** Under no circumstances should the proposal body (`proposal.md` or `proposal.docx`) contain conversational assistant chatter, AI disclaimers, or meta-commentary; the delivered artifact must read as an authentic, publication-grade academic proposal.
-
-### Tier C: Sequential In-Context Fallback Protocol
-If `invoke_subagent` is unavailable in the execution environment:
-1. The primary agent sequentially adopts each of the 6 specialized Goldfish personas with isolated mental framing.
-2. For methodology, execute `uv run python scripts/verify_biostatistics.py --proposal ...` to obtain deterministic validation.
-3. Synthesize the consensus report as the SRO.
-4. The Python pipeline (`run_research_pipeline.py`) natively includes `EGMStudySectionCoordinator` and `MockGrantReviewPanel` to execute deterministic quality checks even in headless modes.
+### Layer 3: Zero-Token Python SRO Aggregator & Surgical Patching
+Run `scripts/sro_aggregator.py` to compute weighted NIH score, deduplicate `(sec, code)` defects, and emit `REVISION_PATCH_PLAN.json`.
+- **Stopping Rule:** `weighted_score <= 2.0 and blocker_count == 0`
+- **Hard Loop Cap:** **`MAX_REVISION_ROUNDS = 2`**. If blockers remain after Round 2, stop and report exact blockers to the user.
+- **Surgical Patching:** Rewrite ONLY sections listed in `REVISION_PATCH_PLAN.json` via `scripts/section_patcher.py`.
+- **Clean Author Manuscript Delivery Standard:** Never include assistant chatter or disclaimers inside `proposal.md` or `proposal.docx`.
 
 ---
 

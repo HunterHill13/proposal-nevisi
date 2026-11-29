@@ -31,6 +31,7 @@ class MechanismCheckResult:
     context_section: Optional[str] = None
     scientific_rationale: Optional[str] = None
     inference_type: str = "DIRECT_ROLE_CHECK"  # "DIRECT_ROLE_CHECK" | "MULTI_STEP_INFERENCE"
+    requires_llm_entailment_check: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -42,7 +43,8 @@ class MechanismCheckResult:
             "asserted_role": self.asserted_role,
             "context_section": self.context_section,
             "scientific_rationale": self.scientific_rationale,
-            "inference_type": self.inference_type
+            "inference_type": self.inference_type,
+            "requires_llm_entailment_check": self.requires_llm_entailment_check,
         }
 
 @dataclass
@@ -333,7 +335,10 @@ class BiologicalMechanismAdversarialVerifier:
         malignancy_markers = ["cancer", "tumor", "tumour", "carcinoma", "malignant", "leukemia", "melanoma", "sarcoma", "glioma", "سرطان", "تومور", "بدخیم"]
         is_cancer_context = (not is_normal_tissue) and (any(k in mt for k in malignancy_markers) or any(k in claim_lower for k in malignancy_markers))
 
-        if is_cancer_context:
+        _neg_re = re.compile(r"\b(?:not|no|never|did not|does not|failed to|without|neither|nor|unable to)\b", re.IGNORECASE)
+        has_redox_negation = bool(_neg_re.search(claim_lower))
+
+        if is_cancer_context and not has_redox_negation:
             asserts_ros_reduction = has_antioxidant or any(
                 re.search(pat, claim_lower) for pat in [r'\b(?:decreases?|reduces?|suppresses?|lowers?)\s+ros\b', r'کاهش\s+ros', r'مهار\s+ros']
             )
@@ -468,8 +473,10 @@ class BiologicalMechanismAdversarialVerifier:
         canonical_role = matched_kb_entry["canonical_role"]
         expected_apoptosis_effect = matched_kb_entry["expected_effects"].get("apoptosis")
 
-        # 3. Level A: Check for Role Inversion regarding Apoptosis
-        if has_apoptosis_mention:
+        # 3. Level A: Check for Role Inversion regarding Apoptosis (negation-aware)
+        _step3_neg_re = re.compile(r"\b(?:not|no|never|did not|does not|failed to|without|neither|nor|unable to)\b", re.IGNORECASE)
+        has_step3_negation = bool(_step3_neg_re.search(claim_lower))
+        if has_apoptosis_mention and not has_step3_negation:
             # Case A: Entity is Anti-Apoptotic (expected INHIBIT), but claim asserts PROMOTE / INDUCE
             if expected_apoptosis_effect == "INHIBIT" and asserts_promotion and not asserts_inhibition:
                 correction = (
@@ -521,17 +528,55 @@ class BiologicalMechanismAdversarialVerifier:
                     inference_type="DIRECT_ROLE_CHECK"
                 )
 
-        # 4. Generic check if no direct apoptosis term
+        # 4. Multi-axis role checks (tumor suppressor / oncogene / autophagy)
+        NEGATION_CUES = {
+            "not", "no", "failed to", "did not", "does not", "without",
+            "independent of", "lack of", "neither", "nor", "unable to",
+        }
+        has_negation = any(re.search(r"\b" + re.escape(cue) + r"\b", claim_lower) for cue in NEGATION_CUES)
+
+        if not has_negation:
+            # Tumor suppressor vs tumor growth promotion
+            if "tumor_suppressor" in canonical_role.lower() or "tumor suppressor" in canonical_role.lower():
+                if re.search(r"\b(promot|induc|activat|enhanc|driv)\w*\s+(?:tumor\s+growth|carcinogenesis|proliferation|metastasis)\b", claim_lower):
+                    return MechanismCheckResult(
+                        status="CONTRADICTED",
+                        correction=f"خطای وارونگی نقش زیستی: {detected_entity_key.upper()} یک ژن سرکوبگر تومور (Tumor Suppressor) است و رشد تومور را مهار می‌کند، نه اینکه ترویج دهد.",
+                        confidence=0.96,
+                        entity=detected_entity_key,
+                        canonical_role=canonical_role,
+                        asserted_role="promotes tumor growth",
+                        context_section=context_section,
+                        scientific_rationale=f"Tumor suppressor {detected_entity_key} cannot be asserted to promote tumor growth.",
+                        inference_type="DIRECT_ROLE_CHECK",
+                    )
+            # Autophagy inhibitor (e.g. mTOR) asserted to activate autophagy
+            expected_auto = matched_kb_entry.get("expected_effects", {}).get("autophagy")
+            if expected_auto == "INHIBIT" and re.search(r"\b(activat|induc|promot|enhanc)\w*\s+autophagy\b", claim_lower):
+                return MechanismCheckResult(
+                    status="CONTRADICTED",
+                    correction=f"خطای وارونگی نقش زیستی: {detected_entity_key.upper()} مهارکننده اتوفاژی است و آن را فعال نمی‌کند.",
+                    confidence=0.96,
+                    entity=detected_entity_key,
+                    canonical_role=canonical_role,
+                    asserted_role="activates autophagy",
+                    context_section=context_section,
+                    scientific_rationale=f"{detected_entity_key} inhibits autophagy rather than activating it.",
+                    inference_type="DIRECT_ROLE_CHECK",
+                )
+
+        # 5. Fail-Closed default when claim is outside explicit KB rules
         return MechanismCheckResult(
-            status="VERIFIED",
+            status="UNVERIFIED_OUT_OF_SCOPE",
             correction=None,
-            confidence=0.85,
+            confidence=0.0,
             entity=detected_entity_key,
             canonical_role=canonical_role,
-            asserted_role="contextual_statement",
+            asserted_role="out_of_scope_mechanism",
             context_section=context_section,
-            scientific_rationale=f"Entity {detected_entity_key} identified with canonical role {canonical_role}; no direct contradiction detected.",
-            inference_type="DIRECT_ROLE_CHECK"
+            scientific_rationale=f"Entity {detected_entity_key} found, but asserted mechanism is outside explicit KB rules; requires LLM entailment check.",
+            inference_type="DIRECT_ROLE_CHECK",
+            requires_llm_entailment_check=True,
         )
 
     @classmethod
@@ -555,27 +600,65 @@ class BiologicalMechanismAdversarialVerifier:
         edges: List[MechanisticEdge] = []
         unsupported: List[MechanisticEdge] = []
 
-        # Edge 1: Agent -> Target (require agent co-occurrence with target)
-        e1_supported = False
+        # Edge 1: Agent -> Target (require single-sentence, negation-free, directional evidence for ESTABLISHED)
+        NEGATION_CUES = (
+            "not", "no", "failed to", "did not", "does not", "without",
+            "independent of", "lack of", "neither", "nor", "unable to",
+        )
+        e1_status = "UNSUPPORTED"
+        e1_conf = 0.0
         e1_cit = None
+        ag_l = agent.lower()
+        tg_l = target.lower()
         for r in records:
-            txt = (str(r.get("title", "")) + " " + str(r.get("abstract", ""))).lower()
-            if agent.lower() in txt and target.lower() in txt:
-                e1_supported = True
+            txt = (str(r.get("title", "")) + ". " + str(r.get("abstract", ""))).lower()
+            if ag_l in txt and tg_l in txt:
                 e1_cit = r.get("source_id") or r.get("pmid")
-                break
+                # Check sentence-level co-occurrence, negation-free 5-word window, and directional verb
+                sentences = re.split(r"(?<=[.!?])\s+", txt)
+                matched_sentence = False
+                for sent in sentences:
+                    if ag_l in sent and tg_l in sent:
+                        neg_pattern = re.compile(r"\b(?:" + "|".join(re.escape(c) for c in NEGATION_CUES) + r")\b", re.IGNORECASE)
+                        active_dir = re.search(rf"\b{re.escape(ag_l)}\b.*?\b((?:inhibit|suppress|block|downregulat|modulat|activat|induc)\w*)\b.*?\b{re.escape(tg_l)}\b", sent)
+                        passive_dir = re.search(rf"\b{re.escape(tg_l)}\b.*?\b(?:was|were|is|are|be|been)\b.*?\b((?:inhibited|suppressed|blocked|downregulated|modulated|activated|induced))\s+by\s+{re.escape(ag_l)}\b", sent)
+                        dir_match = active_dir or passive_dir
+                        if dir_match:
+                            verb_pos = dir_match.start(1)
+                            words_before = sent[:verb_pos].split()[-5:]
+                            words_after = sent[dir_match.end(1):dir_match.end()].split()[:5]
+                            local_window = " ".join(words_before + [dir_match.group(1)] + words_after)
+                            if neg_pattern.search(local_window):
+                                e1_status = "CONTRADICTED_OR_NEGATED"
+                                e1_conf = 0.0
+                                matched_sentence = True
+                                break
+                            e1_status = "ESTABLISHED"
+                            e1_conf = 0.90
+                            matched_sentence = True
+                            break
+                        elif neg_pattern.search(sent):
+                            e1_status = "CONTRADICTED_OR_NEGATED"
+                            e1_conf = 0.0
+                            matched_sentence = True
+                            break
+                if not matched_sentence and e1_status == "UNSUPPORTED":
+                    e1_status = "COOCCURRENCE_ONLY_UNVERIFIED"
+                    e1_conf = 0.25
+                if e1_status == "ESTABLISHED":
+                    break
 
         e1 = MechanisticEdge(
             source=agent,
             target=target,
             relation="modulates_expression_or_activity",
-            evidence_status="ESTABLISHED" if e1_supported else "UNSUPPORTED",
-            confidence=0.90 if e1_supported else 0.30,
+            evidence_status=e1_status,
+            confidence=e1_conf,
             evidence_citation=e1_cit,
             notes="Direct pharmacological effect on target"
         )
         edges.append(e1)
-        if not e1_supported:
+        if e1_status != "ESTABLISHED":
             unsupported.append(e1)
 
         # Edge 2: Target -> Cellular Process (Canonical biological function)

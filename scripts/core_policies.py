@@ -14,6 +14,8 @@ auditors, and test suites.
 import os
 import re
 import json
+from enum import Enum
+from dataclasses import dataclass
 from typing import Dict, List, Tuple, Any, Optional
 
 def get_project_metadata() -> Dict[str, Any]:
@@ -275,35 +277,52 @@ PROPOSAL_SECTIONS_FOR_EVIDENCE = [
 # 1. CANONICAL 28-SECTION PROPOSAL STRUCTURE (OFFICIAL IRANIAN & INSTITUTIONAL)
 # ==============================================================================
 
+@dataclass(frozen=True)
+class SectionSpec:
+    id: int
+    fa_title: str
+    en_key: str
+    patterns: Tuple[str, ...]
+    content_expectation: Dict[str, Any]
+    required_elements: Tuple[str, ...]
+    critic_group: str  # "evidence" | "methodology" | "both"
+
+
+SECTION_SPECS: Dict[int, SectionSpec] = {
+    1: SectionSpec(1, "موضوع", "title", (r"موضوع", r"عنوان", r"title"), {"min_words": 10, "required_fields": ["fa_title", "en_title"]}, ("fa_title", "en_title"), "both"),
+    2: SectionSpec(2, "بیان مسئله", "problem_statement", (r"بیان\s*مس[ئأه]له", r"problem\s*statement"), {"min_words": 500, "min_paragraphs": 4, "required_elements": ["burden_of_disease", "current_state", "biological_rationale", "contradictions_and_limits", "research_gap", "study_rationale"]}, ("burden_of_disease", "current_state", "biological_rationale", "contradictions_and_limits", "research_gap", "study_rationale"), "both"),
+    3: SectionSpec(3, "مرور بر منابع (مقالات و فعالیت‌های مشابه به موضوع ما)", "literature_review", (r"مرور\s*بر\s*منابع(?:\s*\(.*\))?", r"پیشینه\s*پژوهش", r"literature\s*review"), {"min_words": 400, "target_words": 600, "independent_paragraphs_per_reference": True, "cross_study_synthesis_required": True, "guideline_weight_multiplier": 1.5}, ("independent_paragraphs_per_reference", "cross_study_synthesis"), "evidence"),
+    4: SectionSpec(4, "اهمیت و ضرورت تحقیق", "significance_and_necessity", (r"اهمیت\s*و\s*ضرورت", r"significance\s*(?:and|&)\s*necessity"), {"min_words": 150, "structured_bullets": True}, ("structured_bullets",), "both"),
+    5: SectionSpec(5, "تعریف واژه‌ها (واژه‌های بولد و علمی که نیازمند توضیح هستند)", "definition_of_terms", (r"تعریف\s*واژه(?:‌ها|ها)?(?:\s*\(.*\))?", r"definition\s*of\s*terms"), {"min_words": 100, "min_terms": 3}, ("operational_definitions",), "methodology"),
+    6: SectionSpec(6, "اهداف جزیی (تعیین تاثیر متغیر مستقل روی متغیر وابسته)", "specific_objectives", (r"اهداف\s*جز[ئیی](?:\s*\(.*\))?", r"specific\s*objectives"), {"min_words": 50, "min_aims": 2}, ("specific_aims",), "methodology"),
+    7: SectionSpec(7, "اهداف کلی (همین موضوع با کلمه تعیین..)", "general_objective", (r"هدف\s*کلی(?:\s*\(.*\))?", r"اهداف\s*کلی(?:\s*\(.*\))?", r"general\s*objective"), {"min_words": 20, "single_overarching_statement": True}, ("general_objective",), "methodology"),
+    8: SectionSpec(8, "اهداف کاربردی", "applied_objectives", (r"اهداف\s*کاربردی", r"applied\s*objectives"), {"min_words": 50, "applied_perspectives": True}, ("applied_objectives",), "methodology"),
+    9: SectionSpec(9, "فرضیات و سوالات", "hypotheses_and_questions", (r"فرضی[اه]ت\s*و\s*س[وؤ]الات", r"فرضیه‌ها\s*و\s*پرسش‌ها", r"hypotheses\s*(?:and|&)\s*questions"), {"min_words": 50, "two_sided_hypotheses": True}, ("two_sided_hypotheses",), "methodology"),
+    10: SectionSpec(10, "دستاوردها (چه دستاوردی از این تحقیق خواهیم داشت)", "achievements", (r"دستاورد(?:‌ها|ها)?(?:\s*\(.*\))?", r"achievements", r"deliverables"), {"min_words": 80, "tangible_deliverables": True}, ("tangible_deliverables",), "methodology"),
+    11: SectionSpec(11, "جدول متغیرها (نقش متغیر (وابسته، مستقل، مخدوش‌گر) و نوع متغیر (کیفی، کمی پیوسته یا کمی گسسته))", "variable_table", (r"جدول\s*متغیر(?:‌ها|ها)?(?:\s*\(.*\))?", r"متغیرها", r"variable\s*table"), {"min_variables": 3, "required_columns": ["name", "role", "type", "operational_def", "measurement", "unit"]}, ("name", "role", "type", "operational_def", "measurement", "unit"), "methodology"),
+    12: SectionSpec(12, "جدول زمان‌بندی و مراحل اجرا", "timeline", (r"جدول\s*زمان[\s\-]*بندی(?:\s*و\s*مراحل\s*اجرا)?", r"مراحل\s*اجرا", r"timeline", r"gantt\s*chart"), {"min_phases": 4, "gantt_chart_required": True}, ("gantt_chart",), "methodology"),
+    13: SectionSpec(13, "روش اجرا", "methodology_overview", (r"روش\s*اجرا", r"متدولوژی", r"methodology"), {"min_words": 120, "methodology_overview": True}, ("methodology_overview",), "methodology"),
+    14: SectionSpec(14, "نوع مطالعه", "study_type", (r"نوع\s*مطالعه", r"study\s*type", r"study\s*design"), {"min_words": 40, "study_type_required": True}, ("study_type",), "methodology"),
+    15: SectionSpec(15, "جامعه مورد مطالعه", "study_population", (r"جامعه\s*مورد\s*مطالعه", r"study\s*population", r"target\s*population", r"جامعه\s*پژوهش"), {"min_words": 40, "population_or_model_required": True}, ("population_or_model",), "methodology"),
+    16: SectionSpec(16, "محل انجام مطالعه", "study_setting", (r"محل\s*انجام\s*مطالعه", r"محل\s*انجام", r"study\s*setting", r"location"), {"min_words": 30, "setting_required": True}, ("setting",), "methodology"),
+    17: SectionSpec(17, "معیارهای ورود به مطالعه", "inclusion_criteria", (r"معیار(?:[\s\u200c]*های|ها)?\s*ورود(?:\s*به\s*مطالعه)?", r"inclusion\s*criteria"), {"min_words": 40, "inclusion_criteria_required": True}, ("inclusion_criteria",), "methodology"),
+    18: SectionSpec(18, "معیارهای خروج از مطالعه", "exclusion_criteria", (r"معیار(?:[\s\u200c]*های|ها)?\s*خروج(?:\s*از\s*مطالعه)?", r"exclusion\s*criteria"), {"min_words": 30, "exclusion_criteria_required": True}, ("exclusion_criteria",), "methodology"),
+    19: SectionSpec(19, "ابزارهای گردآوری اطلاعات", "data_collection_instruments", (r"ابزار(?:[\s\u200c]*های|ها)?\s*گردآوری(?:\s*اطلاعات)?", r"data\s*collection\s*instruments"), {"min_words": 50, "instruments_required": True}, ("instruments",), "methodology"),
+    20: SectionSpec(20, "تعیین اعتبار ابزار گردآوری", "instrument_validity", (r"تعیین\s*اعتبار\s*ابزار(?:\s*گردآوری)?", r"اعتبار\s*ابزار", r"روایی", r"validity"), {"min_words": 30, "validity_required": True}, ("validity",), "methodology"),
+    21: SectionSpec(21, "تعیین پایایی / قابلیت اعتماد ابزار گردآوری", "instrument_reliability", (r"تعیین\s*(?:پایایی\s*\/\s*)?ابزار\s*گردآوری", r"پایایی\s*ابزار", r"قابلیت\s*اعتماد", r"reliability"), {"min_words": 30, "reliability_required": True}, ("reliability",), "methodology"),
+    22: SectionSpec(22, "حجم نمونه و روش محاسبه آن", "sample_size", (r"حجم\s*نمونه(?:\s*و\s*روش\s*محاسبه\s*آن)?", r"محاسبه\s*حجم\s*نمونه", r"sample\s*size"), {"min_words": 60, "formula_required": True}, ("formula", "computed_n"), "methodology"),
+    23: SectionSpec(23, "روش تجزیه و تحلیل داده", "statistical_analysis", (r"روش\s*تجزیه\s*و\s*تحلیل\s*داده(?:[\s\u200c]*های|ها)?", r"تجزیه\s*و\s*تحلیل\s*داده", r"تحلیل\s*آماری", r"statistical\s*analysis"), {"min_words": 50, "statistical_plan_required": True}, ("statistical_plan",), "methodology"),
+    24: SectionSpec(24, "ملاحظات اخلاقی در صورت نیاز", "ethical_considerations", (r"ملاحظ[اه]ت\s*اخلاقی(?:\s*در\s*صورت\s*نیاز)?", r"ملاحظلات\s*اخلاقی(?:\s*در\s*صورت\s*نیاز)?", r"کد\s*اخلاق", r"ethical\s*considerations"), {"min_words": 30, "ethics_required": True}, ("ethics",), "methodology"),
+    25: SectionSpec(25, "نحوه رعایت نکات امنیتی و حفاظت پروژه در صورت نیاز", "biosafety_and_security", (r"(?:نحوه\s*رعایت\s*)?نکات\s*امنیتی\s*و\s*حفاظت\s*پروژه(?:\s*در\s*صورت\s*نیاز)?", r"حفاظت\s*(?:زیستی|پروژه)", r"نکات\s*امنیتی", r"biosafety", r"security"), {"min_words": 30, "safety_required": True}, ("safety",), "methodology"),
+    26: SectionSpec(26, "مشکلات و محدودیت‌ها", "limitations", (r"مشکلات\s*و\s*محدودیت(?:[\s\u200c]*های|ها)?", r"limitations\s*(?:and|&)\s*challenges"), {"min_words": 40, "limitations_required": True}, ("limitations",), "methodology"),
+    27: SectionSpec(27, "روش انجام طرح، شیوه اجرایی مراحل طرح و چگونگی جمع‌آوری اطلاعات", "stepwise_execution", (r"روش\s*انجام\s*طرح[،\s]+شیوه\s*اجرایی(?:\s*مراحل\s*طرح)?(?:\s*و\s*چگونگی\s*جمع[\s\-]*آوری\s*اطلاعات)?", r"شیوه\s*اجرایی", r"مراحل\s*طرح", r"روش\s*انجام\s*طرح", r"چگونگی\s*جمع[\s\-]*آوری"), {"min_words": 120, "stepwise_execution_required": True}, ("stepwise_execution",), "methodology"),
+    28: SectionSpec(28, "منابعی که استفاده شد (انگلیسی یا فارسی)", "references", (r"منابعی\s*که\s*استفاده\s*شد(?:\s*\(.*\))?", r"منابع\s*(?:مورد\s*استفاده)?", r"فهرست\s*منابع", r"references"), {"min_references": 15, "max_references": 25, "zero_padding_rule": True}, ("vancouver_references",), "evidence"),
+}
+
+# Derived SSOT views (cannot diverge from SECTION_SPECS)
 MANDATORY_28_SECTIONS: List[Tuple[int, str, List[str]]] = [
-    (1, "موضوع", [r"موضوع", r"عنوان", r"title"]),
-    (2, "بیان مسئله", [r"بیان\s*مس[ئأه]له", r"problem\s*statement"]),
-    (3, "مرور بر منابع (مقالات و فعالیت‌های مشابه به موضوع ما)", [r"مرور\s*بر\s*منابع(?:\s*\(.*\))?", r"پیشینه\s*پژوهش", r"literature\s*review"]),
-    (4, "اهمیت و ضرورت تحقیق", [r"اهمیت\s*و\s*ضرورت", r"significance\s*(?:and|&)\s*necessity"]),
-    (5, "تعریف واژه‌ها (واژه‌های بولد و علمی که نیازمند توضیح هستند)", [r"تعریف\s*واژه(?:‌ها|ها)?(?:\s*\(.*\))?", r"definition\s*of\s*terms"]),
-    (6, "اهداف جزیی (تعیین تاثیر متغیر مستقل روی متغیر وابسته)", [r"اهداف\s*جز[ئیی](?:\s*\(.*\))?", r"specific\s*objectives"]),
-    (7, "اهداف کلی (همین موضوع با کلمه تعیین..)", [r"هدف\s*کلی(?:\s*\(.*\))?", r"اهداف\s*کلی(?:\s*\(.*\))?", r"general\s*objective"]),
-    (8, "اهداف کاربردی", [r"اهداف\s*کاربردی", r"applied\s*objectives"]),
-    (9, "فرضیات و سوالات", [r"فرضی[اه]ت\s*و\s*س[وؤ]الات", r"فرضیه‌ها\s*و\s*پرسش‌ها", r"hypotheses\s*(?:and|&)\s*questions"]),
-    (10, "دستاوردها (چه دستاوردی از این تحقیق خواهیم داشت)", [r"دستاورد(?:‌ها|ها)?(?:\s*\(.*\))?", r"achievements", r"deliverables"]),
-    (11, "جدول متغیرها (نقش متغیر (وابسته، مستقل، مخدوش‌گر) و نوع متغیر (کیفی، کمی پیوسته یا کمی گسسته))", [r"جدول\s*متغیر(?:‌ها|ها)?(?:\s*\(.*\))?", r"متغیرها", r"variable\s*table"]),
-    (12, "جدول زمان‌بندی و مراحل اجرا", [r"جدول\s*زمان[\s\-]*بندی(?:\s*و\s*مراحل\s*اجرا)?", r"مراحل\s*اجرا", r"timeline", r"gantt\s*chart"]),
-    (13, "روش اجرا", [r"روش\s*اجرا", r"متدولوژی", r"methodology"]),
-    (14, "نوع مطالعه", [r"نوع\s*مطالعه", r"study\s*type", r"study\s*design"]),
-    (15, "جامعه مورد مطالعه", [r"جامعه\s*مورد\s*مطالعه", r"study\s*population", r"target\s*population", r"جامعه\s*پژوهش"]),
-    (16, "محل انجام مطالعه", [r"محل\s*انجام\s*مطالعه", r"محل\s*انجام", r"study\s*setting", r"location"]),
-    (17, "معیارهای ورود به مطالعه", [r"معیار(?:[\s\u200c]*های|ها)?\s*ورود(?:\s*به\s*مطالعه)?", r"inclusion\s*criteria"]),
-    (18, "معیارهای خروج از مطالعه", [r"معیار(?:[\s\u200c]*های|ها)?\s*خروج(?:\s*از\s*مطالعه)?", r"exclusion\s*criteria"]),
-    (19, "ابزارهای گردآوری اطلاعات", [r"ابزار(?:[\s\u200c]*های|ها)?\s*گردآوری(?:\s*اطلاعات)?", r"data\s*collection\s*instruments"]),
-    (20, "تعیین اعتبار ابزار گردآوری", [r"تعیین\s*اعتبار\s*ابزار(?:\s*گردآوری)?", r"اعتبار\s*ابزار", r"روایی", r"validity"]),
-    (21, "تعیین ابزار گردآوری", [r"تعیین\s*(?:پایایی\s*\/\s*)?ابزار\s*گردآوری", r"پایایی\s*ابزار", r"قابلیت\s*اعتماد", r"reliability"]),
-    (22, "حجم نمونه و روش محاسبه آن", [r"حجم\s*نمونه(?:\s*و\s*روش\s*محاسبه\s*آن)?", r"محاسبه\s*حجم\s*نمونه", r"sample\s*size"]),
-    (23, "روش تجزیه و تحلیل داده", [r"روش\s*تجزیه\s*و\s*تحلیل\s*داده(?:[\s\u200c]*های|ها)?", r"تجزیه\s*و\s*تحلیل\s*داده", r"تحلیل\s*آماری", r"statistical\s*analysis"]),
-    (24, "ملاحظات اخلاقی در صورت نیاز", [r"ملاحظ[اه]ت\s*اخلاقی(?:\s*در\s*صورت\s*نیاز)?", r"ملاحظلات\s*اخلاقی(?:\s*در\s*صورت\s*نیاز)?", r"کد\s*اخلاق", r"ethical\s*considerations"]),
-    (25, "نحوه رعایت نکات امنیتی و حفاظت پروژه در صورت نیاز", [r"(?:نحوه\s*رعایت\s*)?نکات\s*امنیتی\s*و\s*حفاظت\s*پروژه(?:\s*در\s*صورت\s*نیاز)?", r"حفاظت\s*(?:زیستی|پروژه)", r"نکات\s*امنیتی", r"biosafety", r"security"]),
-    (26, "مشکلات و محدودیت‌ها", [r"مشکلات\s*و\s*محدودیت(?:[\s\u200c]*های|ها)?", r"limitations\s*(?:and|&)\s*challenges"]),
-    (27, "روش انجام طرح، شیوه اجرایی مراحل طرح و چگونگی جمع‌آوری اطلاعات", [r"روش\s*انجام\s*طرح[،\s]+شیوه\s*اجرایی(?:\s*مراحل\s*طرح)?(?:\s*و\s*چگونگی\s*جمع[\s\-]*آوری\s*اطلاعات)?", r"شیوه\s*اجرایی", r"مراحل\s*طرح", r"روش\s*انجام\s*طرح", r"چگونگی\s*جمع[\s\-]*آوری"]),
-    (28, "منابعی که استفاده شد (انگلیسی یا فارسی)", [r"منابعی\s*که\s*استفاده\s*شد(?:\s*\(.*\))?", r"منابع\s*(?:مورد\s*استفاده)?", r"فهرست\s*منابع", r"references"])
+    (sid, spec.fa_title, list(spec.patterns))
+    for sid, spec in sorted(SECTION_SPECS.items())
 ]
 
 # Legacy 14-Section Mapping for backwards compatibility
@@ -360,36 +379,10 @@ LEGACY_14_SECTION_CONTENT_EXPECTATIONS: Dict[int, Dict[str, Any]] = {
     14: {"min_references": 15, "max_references": 25, "zero_padding_rule": True}
 }
 
-# Canonical 28-section Pajooheshyar content expectations (Sections 1..28)
+# Canonical 28-section Pajooheshyar content expectations (Derived from SECTION_SPECS SSOT)
 SECTION_CONTENT_EXPECTATIONS: Dict[int, Dict[str, Any]] = {
-    1: {"min_words": 10, "required_fields": ["fa_title", "en_title"]},
-    2: {"min_words": 500, "min_paragraphs": 4, "required_elements": ["burden_of_disease", "current_state", "biological_rationale", "contradictions_and_limits", "research_gap", "study_rationale"]},
-    3: {"min_words": 400, "target_words": 600, "independent_paragraphs_per_reference": True, "cross_study_synthesis_required": True, "guideline_weight_multiplier": 1.5},
-    4: {"min_words": 150, "structured_bullets": True},
-    5: {"min_words": 100, "min_terms": 3},
-    6: {"min_words": 50, "min_aims": 2},
-    7: {"min_words": 20, "single_overarching_statement": True},
-    8: {"min_words": 50, "applied_perspectives": True},
-    9: {"min_words": 50, "two_sided_hypotheses": True},
-    10: {"min_words": 80, "tangible_deliverables": True},
-    11: {"min_variables": 3, "required_columns": ["name", "role", "type", "operational_def", "measurement", "unit"]},
-    12: {"min_phases": 4, "gantt_chart_required": True},
-    13: {"min_words": 120, "methodology_overview": True},
-    14: {"min_words": 40, "study_type_required": True},
-    15: {"min_words": 40, "population_or_model_required": True},
-    16: {"min_words": 30, "sampling_method_required": True},
-    17: {"min_words": 30, "setting_required": True},
-    18: {"min_words": 40, "inclusion_criteria_required": True},
-    19: {"min_words": 30, "exclusion_criteria_required": True},
-    20: {"min_words": 50, "protocol_required": True},
-    21: {"min_words": 30, "instruments_required": True},
-    22: {"min_words": 60, "formula_required": True},
-    23: {"min_words": 50, "statistical_plan_required": True},
-    24: {"min_words": 30, "bias_mitigation_required": True},
-    25: {"min_words": 50, "ethics_and_safety_required": True},
-    26: {"min_words": 40, "limitations_required": True},
-    27: {"min_words": 120, "stepwise_execution_required": True},
-    28: {"min_references": 15, "max_references": 25, "zero_padding_rule": True}
+    sid: dict(spec.content_expectation)
+    for sid, spec in sorted(SECTION_SPECS.items())
 }
 
 MAX_FINAL_REFERENCES: int = 25
@@ -1186,12 +1179,30 @@ NEGATIVE_SEARCH_CLAIM_BOUNDS: Dict[str, str] = {
 # 16. CANONICAL ARCHETYPE CLASSIFIER & TOP-LEVEL 28-SECTION PARSER (v14.2.0)
 # ==============================================================================
 
+class StudyArchetype(str, Enum):
+    SCOPING_REVIEW = "scoping_review"
+    NARRATIVE_REVIEW = "narrative_review"
+    USABILITY = "usability"
+    HEALTH_SYSTEMS = "health_systems"
+    DIAGNOSTIC = "diagnostic"
+    IN_VIVO = "in_vivo"
+    CLINICAL_RCT = "clinical_rct"
+    EPIDEMIOLOGICAL = "epidemiological"
+    IN_VITRO = "in_vitro"
+
+
 STUDY_ARCHETYPE_REGISTRY: Dict[str, Dict[str, Any]] = {
     "scoping_review": {
         "framework_code": "SCOPING_REVIEW",
         "reporting_guideline": "PRISMA_SCR_JBI",
         "rob_tool": "PRISMA_SCR_JBI_NO_MANDATORY_ROB",
         "sample_size_basis": "Search Saturation & Screening Corpus (No Inferential Alpha/Power)"
+    },
+    "narrative_review": {
+        "framework_code": "NARRATIVE_REVIEW",
+        "reporting_guideline": "SANRA_2019",
+        "rob_tool": "SANRA_QUALITY_SCALE",
+        "sample_size_basis": "Evidence Selection & Conceptual Literature Saturation (No Inferential Alpha/Power)"
     },
     "usability": {
         "framework_code": "USABILITY_AND_DIGITAL_HEALTH",

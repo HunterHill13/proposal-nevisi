@@ -71,7 +71,7 @@ class MasterResearchPipeline:
         ncbi_api_key: Optional[str] = None,
         keywords: Optional[List[str]] = None,
         spec_path: Optional[str] = None,
-        max_iterations: int = 10,
+        max_iterations: int = 2,
         humanize: bool = True,
         burstiness_target: float = 8.5,
         reuse_dossier: bool = False,
@@ -143,7 +143,21 @@ class MasterResearchPipeline:
             unique_terms = list(dict.fromkeys(self.keywords))
             ascii_terms = [t.strip() for t in unique_terms if not re.search(r'[\u0600-\u06FF]', t) and len(t.strip()) > 1]
             if not ascii_terms:
-                ascii_terms = ["Biomedical Research", "Clinical Evidence"]
+                try:
+                    from mesh_query_expander import MeSHQueryExpander
+                    ents = MeSHQueryExpander.extract_mesh_entities(" ".join(unique_terms))
+                    for ent in ents:
+                        if isinstance(ent, dict):
+                            mt = ent.get("mesh_term") or ent.get("descriptor") or ""
+                            if mt and not re.search(r'[\u0600-\u06FF]', mt):
+                                ascii_terms.append(mt)
+                except Exception:
+                    pass
+            if not ascii_terms:
+                from core_policies import UnmappedTopicKeywordsError
+                raise UnmappedTopicKeywordsError(
+                    f"Keywords {unique_terms} could not be mapped to valid biomedical ASCII/MeSH search terms."
+                )
             return {
                 "terms": ascii_terms,
                 "all_found_terms": unique_terms,
@@ -262,14 +276,21 @@ class MasterResearchPipeline:
                     seen_dois.add(d)
                 studies.append(r)
 
-        # Seed with any verified studies curated by Stage 1 Evidence Appraisal Subagent in PROPOSAL_SPEC.json
+        # Seed with any studies curated in PROPOSAL_SPEC.json (must still pass verification in online/auto mode)
         spec_studies = self.spec_data.get("studies", [])
         if isinstance(spec_studies, list) and spec_studies:
             for sr in spec_studies:
                 if isinstance(sr, dict):
-                    sr.setdefault("is_full_text", True)
-                    sr.setdefault("has_full_text", True)
-                    sr.setdefault("verified", True)
+                    sr["source_origin"] = "spec_seed"
+                    if self.mode in ["offline", "fixture"]:
+                        sr.setdefault("verified", True)
+                        sr.setdefault("is_full_text", True)
+                        sr.setdefault("has_full_text", True)
+                    else:
+                        sr.pop("verified", None)
+                        sr.pop("is_verified", None)
+                        sr.pop("is_full_text", None)
+                        sr.pop("has_full_text", None)
             add_unique_records(spec_studies)
 
         # Tier 1: Precision MeSH Boolean Search
@@ -281,7 +302,8 @@ class MasterResearchPipeline:
                 pubmed_res = self.adapter.query_pubmed(tier1_mesh_q, max_results=self.max_refs, mode="online", sort_by="relevance")
                 add_unique_records(pubmed_res.get("records", []))
                 
-                epmc_res = self.adapter.query_europe_pmc(tier1_mesh_q, max_results=self.max_refs, mode="online")
+                epmc_tier1_q = MeSHQueryExpander.to_europe_pmc_query(tier1_mesh_q)
+                epmc_res = self.adapter.query_europe_pmc(epmc_tier1_q, max_results=self.max_refs, mode="online")
                 add_unique_records(epmc_res.get("records", []))
             except Exception as e:
                 print(f"    Notice: Tier 1 MeSH search encountered exception: {e}")
@@ -295,7 +317,8 @@ class MasterResearchPipeline:
                 pubmed_res2 = self.adapter.query_pubmed(tier2_fallback_q, max_results=self.max_refs, mode="online", sort_by="relevance")
                 add_unique_records(pubmed_res2.get("records", []))
 
-                epmc_res2 = self.adapter.query_europe_pmc(tier2_fallback_q, max_results=self.max_refs, mode="online")
+                epmc_tier2_q = MeSHQueryExpander.to_europe_pmc_query(tier2_fallback_q)
+                epmc_res2 = self.adapter.query_europe_pmc(epmc_tier2_q, max_results=self.max_refs, mode="online")
                 add_unique_records(epmc_res2.get("records", []))
             except Exception as e:
                 print(f"    Notice: Tier 2 Fallback encountered exception: {e}")
@@ -311,7 +334,9 @@ class MasterResearchPipeline:
                     print(f"  ▪ [Route B] Contradiction & Safety Search: {route_b_q}")
                     p_neg = self.adapter.query_pubmed(route_b_q, max_results=5, mode="online", sort_by="relevance")
                     add_unique_records(p_neg.get("records", []))
-                    e_neg = self.adapter.query_europe_pmc(route_b_q, max_results=5, mode="online")
+                    from mesh_query_expander import MeSHQueryExpander
+                    epmc_neg_q = MeSHQueryExpander.to_europe_pmc_query(route_b_q)
+                    e_neg = self.adapter.query_europe_pmc(epmc_neg_q, max_results=5, mode="online")
                     add_unique_records(e_neg.get("records", []))
             except Exception as e:
                 print(f"    Notice: Route B Contradiction Search encountered warning: {e}")
@@ -396,22 +421,92 @@ class MasterResearchPipeline:
                     if s not in verified_candidates:
                         verified_candidates.insert(0, s)
 
+        # Build research_problem_model BEFORE relevance screening
+        rpm = self.build_research_problem_model(kw_info)
+
+        # Stage 1 Relevance Screening (PRISMA inclusion/exclusion)
+        from relevance_screener import filter_relevant_papers
+        from mesh_query_expander import MeSHQueryExpander
+        kw_terms = kw_info.get("terms", [])
+        intv_terms = [
+            str(i.get("name", "")).strip()
+            for i in rpm.get("interventions_or_exposures", [])
+            if isinstance(i, dict) and str(i.get("name", "")).strip()
+        ]
+        # Include ASCII intervention tokens from kw_terms / parentheticals
+        expanded_intv = []
+        for it in intv_terms:
+            expanded_intv.append(it)
+            expanded_intv.extend(re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', it))
+        if not expanded_intv and kw_terms:
+            expanded_intv = kw_terms[:1]
+
+        tc_obj = rpm.get("target_condition") or {}
+        pm_obj = rpm.get("population_or_model") or {}
+        dis_terms = []
+        for raw_d in [tc_obj.get("name_en"), tc_obj.get("name_fa"), pm_obj.get("primary_system")]:
+            if raw_d:
+                dis_terms.append(str(raw_d).strip())
+                dis_terms.extend(re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', str(raw_d)))
+        for syn in tc_obj.get("synonyms", []) or []:
+            dis_terms.append(str(syn).strip())
+        dis_terms = [d for d in dict.fromkeys(dis_terms) if d]
+
+        if verified_candidates and (expanded_intv or dis_terms):
+            screened = filter_relevant_papers(
+                verified_candidates,
+                intervention_terms=list(dict.fromkeys(expanded_intv)),
+                disease_or_model_terms=dis_terms,
+            )
+            if not screened:
+                # Structured Tier-2 synonym broadening pass
+                broad_terms = list(dis_terms)
+                for ent in MeSHQueryExpander.extract_mesh_entities(f"{self.topic} {' '.join(kw_terms)}"):
+                    if isinstance(ent, dict):
+                        broad_terms.extend(ent.get("synonyms", []) or [])
+                screened = filter_relevant_papers(
+                    verified_candidates,
+                    intervention_terms=list(dict.fromkeys(expanded_intv)),
+                    disease_or_model_terms=list(dict.fromkeys([b for b in broad_terms if b])),
+                )
+            excluded_count = len(verified_candidates) - len(screened)
+            self._prisma_screening_excluded = excluded_count
+            if not screened and self.mode in ["online", "auto"]:
+                raise RuntimeError(
+                    f"Relevance screening excluded all {len(verified_candidates)} candidates after Tier-2 synonym broadening."
+                )
+            verified_candidates = screened
+        else:
+            self._prisma_screening_excluded = 0
+
         # Deep Reading: Authentic Full-Text Retrieval & Passage Grounding (widened screening pool)
         screening_pool = verified_candidates[:max(60, self.max_refs * 3)]
         print(f"  ▪ Performing Deep Reading & Full-Text Passage Extraction on {len(screening_pool)} studies...")
         grounded_studies = []
+        self._quarantined_records = []
         for s in screening_pool:
             deep_res = self.fulltext_engine.retrieve_and_ground_study(s, mode=self.mode)
-            s["is_full_text"] = deep_res.get("has_full_text", False) or s.get("is_full_text", False) or (self.mode in ["offline", "fixture"])
+            s["is_full_text"] = bool(deep_res.get("has_full_text", False) or s.get("is_full_text", False))
             passages = deep_res.get("grounding_passages", []) or deep_res.get("extracted_passages", [])
             if passages:
                 s["passages"] = passages[:3]
+                s["citable"] = True
             elif s.get("abstract"):
                 ab_sents = [sent.strip() for sent in re.split(r'\.\s+', s["abstract"]) if len(sent.strip()) > 35]
                 s["passages"] = ab_sents[:2] if ab_sents else [s["abstract"][:250]]
-            elif not s.get("passages"):
-                s["passages"] = [f"Authentic peer-reviewed literature record indexed in PubMed/PMC ({s.get('journal', 'Peer-Reviewed Journal')}, {s.get('year')})."]
-            s["verified"] = bool(s.get("is_verified") or s.get("canonical_title") or (self.mode in ["offline", "fixture"]))
+                s["citable"] = True
+            elif s.get("passages"):
+                s["citable"] = True
+            else:
+                s["passages"] = []
+                s["citable"] = False
+                s["quarantine_reason"] = "MISSING_ABSTRACT_AND_FULLTEXT"
+                self._quarantined_records.append(s)
+                continue
+            if self.mode in ["offline", "fixture"]:
+                s["verified"] = bool(s.get("verified", True))
+            else:
+                s["verified"] = bool(s.get("is_verified") or s.get("verified") or s.get("canonical_title"))
             s["is_verified"] = s["verified"]
             s["grade"] = "High" if s.get("is_full_text") else "Moderate"
             grounded_studies.append(s)
@@ -458,7 +553,7 @@ class MasterResearchPipeline:
             problem_model=problem_model_for_selection,
             max_references=self.max_refs,
             min_references=min(self.min_refs, len(final_retained_studies)),
-            no_quota_filling=False
+            no_quota_filling=True
         )
         selected_evidence = selection_res.get("selected_references", [])
         if selected_evidence:
@@ -471,19 +566,20 @@ class MasterResearchPipeline:
             studies = grounded_studies
             print(f"  ▪ Retained {len(studies)} grounded studies from retrieval corpus.")
 
-        # Always ensure Stage 1 subagent curated studies from PROPOSAL_SPEC.json are incorporated
+        # Always ensure Stage 1 subagent curated studies from PROPOSAL_SPEC.json are incorporated ONLY in offline/fixture mode if citable
         if self.spec_data.get("studies") and self.mode in ["offline", "fixture"]:
             curated_spec = [s for s in self.spec_data["studies"] if isinstance(s, dict)]
             existing_p = {str(st.get("pmid")).strip() for st in studies if st.get("pmid")}
             for cs in curated_spec:
-                if str(cs.get("pmid")).strip() not in existing_p:
+                has_text = bool(cs.get("abstract") or cs.get("passages"))
+                has_id = bool(cs.get("pmid") or cs.get("doi"))
+                if has_text and has_id and str(cs.get("pmid", "")).strip() not in existing_p:
                     cs.setdefault("verified", True)
                     cs.setdefault("is_verified", True)
-                    cs.setdefault("is_full_text", True)
+                    cs["citable"] = True
                     studies.insert(0, cs)
 
-        # 2. Build complete research_problem_model & initialize ProposalResearchDossier
-        rpm = self.build_research_problem_model(kw_info)
+        # 2. Initialize ProposalResearchDossier (rpm already built before screening)
         dossier = ProposalResearchDossier(topic=self.topic, domain=rpm.get("domain", "Biomedical Science / Pharmacology"))
         if caveat_msg:
             dossier.negative_findings_caveat = caveat_msg
@@ -498,6 +594,11 @@ class MasterResearchPipeline:
             h0_text = f"شواهد منتشرشده بین‌المللی پیرامون {a1_name} در حوزه {cond_fa} فاقد همگنی و استانداردسازی کافی در گزارش پیامدهای {sys_fa} است."
             h1_text = f"نگاشت جامع شواهد با چارچوب PRISMA-ScR و JBI PCC امکان تعیین دقیق طیف طراحی‌ها، شکاف‌های دانشی و شاخص‌های ایمنی {a1_name} را در {cond_fa} فراهم می‌سازد."
             rationale_text = f"ترسیم نقشه کامل شواهد و شکاف‌های دانشی پیرامون {cond_fa} مطابق استانداردهای PRISMA-ScR و JBI بدون انجام مداخله تجربی."
+        elif self.study_family == "narrative_review":
+            a1_name = interventions_list[0].get("name", "موضوع مرور") if interventions_list else "موضوع مرور"
+            h0_text = f"شواهد منتشرشده پیرامون {a1_name} در {cond_fa} دارای ناهمگونی تفسیری و شکاف در سنتز متوازن یافته‌های موافق و متعارض است."
+            h1_text = f"سنتز روایتی ساختاریافته بر مبنای معیارهای SANRA 2019، همگرایی و تمایزهای روش‌شناختی شواهد {a1_name} را در {cond_fa} تبیین می‌کند."
+            rationale_text = f"ارزیابی و سنتز متوازن متون علمی پیرامون {cond_fa} مطابق راهنمای SANRA 2019 بدون مداخله تجربی."
         elif self.study_family in ["usability", "usability_and_digital_health"]:
             a1_name = interventions_list[0].get("name", "سامانه سلامت دیجیتال") if interventions_list else "سامانه سلامت دیجیتال"
             h0_text = f"رابط کاربری {a1_name} فاقد اشکالات اکتشافی تاثیرگذار بر تکمیل موفق تکلیف و رضایت کاربران (SUS >= 68) در {sys_fa} است."
@@ -518,7 +619,7 @@ class MasterResearchPipeline:
             h0_text = f"ارتباط آماری معنی‌داری بین {a1_name} و بروز یا شیوع پیامدهای مرتبط با {cond_fa} در {sys_fa} وجود ندارد."
             h1_text = f"{a1_name} به صورت آماری معنی‌دار به عنوان عامل پیش‌بینی‌کننده یا تعیین‌کننده مستقل پیامد در {sys_fa} عمل می‌کند."
             rationale_text = f"سنجش میزان شیوع و متغیرهای مرتبط با بار بیماری {cond_fa} بر پایه راهنمای STROBE."
-        elif self.study_family in ["clinical_rct", "clinical"]:
+        elif self.study_family in ["clinical_rct", "clinical", "cohort"]:
             a1_name = interventions_list[0].get("name", "مداخله بالینی") if interventions_list else "مداخله بالینی"
             h0_text = f"تجویز {a1_name} تفاوت معنی‌داری در پیامدهای اولیه بالینی و بقای بیماران نسبت به گروه کنترل استاندارد ایجاد نمی‌کند."
             h1_text = f"تجویز {a1_name} موجب بهبود معنی‌دار بالینی و آماری در پیامد اولیه و کنترل بیماری نسبت به گروه کنترل می‌شود."
@@ -528,100 +629,141 @@ class MasterResearchPipeline:
             h0_text = f"تجویز {a1_name} تفاوت معنی‌داری در پیامدهای بافت‌شناسی و بالینی مدل حیوانی {sys_fa} نسبت به گروه شاهد ایجاد نمی‌کند."
             h1_text = f"تجویز {a1_name} موجب بهبود معنی‌دار شاخص‌های زیستی و بافتی در مدل حیوانی {cond_fa} می‌گردد."
             rationale_text = f"ارزیابی اثربخشی پیش‌بالینی و ایمنی در مدل حیوانی منطبق بر ARRIVE 2.0."
-        elif len(interventions_list) >= 2:
-            a1_name = interventions_list[0].get("name", "مداخله اول")
-            a2_name = interventions_list[1].get("name", "مداخله دوم")
-            h0_text = f"مواجهه همزمان با {a1_name} و {a2_name} تفاوت معنی‌داری در شاخص ترکیب (CI) و درصد آپوپتوز در {sys_fa} نسبت به تک‌درمانی ایجاد نمی‌کند."
-            h1_text = f"مواجهه همزمان با {a1_name} و {a2_name} دارای اثر هم‌افزایی فارماکولوژیک (CI < 1.0) در مهار زیست‌پذیری و القای آپوپتوز در {sys_fa} است."
+        elif self.study_family in ["in_vitro", "cell_culture", "experimental_in_vitro"]:
+            if len(interventions_list) >= 2:
+                a1_name = interventions_list[0].get("name", "مداخله اول")
+                a2_name = interventions_list[1].get("name", "مداخله دوم")
+                h0_text = f"مواجهه همزمان با {a1_name} و {a2_name} تفاوت معنی‌داری در شاخص ترکیب (CI) و درصد آپوپتوز در {sys_fa} نسبت به تک‌درمانی ایجاد نمی‌کند."
+                h1_text = f"مواجهه همزمان با {a1_name} و {a2_name} دارای اثر هم‌افزایی فارماکولوژیک (CI < 1.0) در مهار زیست‌پذیری و القای آپوپتوز در {sys_fa} است."
+            else:
+                a1_name = interventions_list[0].get("name", "مداخله") if interventions_list else "مداخله"
+                h0_text = f"مواجهه با {a1_name} تفاوت معنی‌داری در شاخص‌های زیست‌پذیری و آپوپتوز در {sys_fa} نسبت به گروه کنترل ایجاد نمی‌کند."
+                h1_text = f"مواجهه با {a1_name} به صورت وابسته به دوز و زمان موجب مهار تکثیر و القای آپوپتوز در {sys_fa} می‌شود."
             rationale_text = f"تعدیل مسیرهای پیام‌رسانی مرگ برنامه‌ریزی‌شده سلولی در {cond_fa}."
         else:
-            a1_name = interventions_list[0].get("name", "مداخله") if interventions_list else "مداخله"
-            h0_text = f"مواجهه با {a1_name} تفاوت معنی‌داری در شاخص‌های زیست‌پذیری و آپوپتوز در {sys_fa} نسبت به گروه کنترل ایجاد نمی‌کند."
-            h1_text = f"مواجهه با {a1_name} به صورت وابسته به دوز و زمان موجب مهار تکثیر و القای آپوپتوز در {sys_fa} می‌شود."
-            rationale_text = f"تعدیل مسیرهای پیام‌رسانی مرگ برنامه‌ریزی‌شده سلولی در {cond_fa}."
+            from core_policies import ArchetypeUnresolvedError
+            raise ArchetypeUnresolvedError(f"Unsupported study_family for hypothesis generation: {self.study_family}")
         dossier.set_hypotheses(h0=h0_text, h1=h1_text, rationale=rationale_text)
 
-        # Methodological Invariants (strictly synchronized with Section 22 & Section 27)
+        # Compute BIOSTATS_REPORT.json BEFORE sealing invariants so Dossier & Proposal share one SSOT
+        from verify_biostatistics import SampleSizeCalculator, generate_biostats_report
+        stat_params = self.spec_data.get("statistical_parameters") or {}
+        biostats_calc = SampleSizeCalculator.compute(self.study_family, stat_params)
+        biostats_path = os.path.join(self.output_dir, "BIOSTATS_REPORT.json")
+        biostats_rep = generate_biostats_report(
+            archetype=self.study_family,
+            computed_values={
+                "total_n": biostats_calc.total_n,
+                "final_n": biostats_calc.total_n,
+                "per_arm_n": biostats_calc.per_arm_n,
+                "formula_id": biostats_calc.formula_id,
+                **(biostats_calc.parameters_used or {}),
+            },
+            inputs_provenance=stat_params,
+            formula_latex=biostats_calc.latex_equation or "",
+            output_path=biostats_path,
+        )
+        self._biostats_report = biostats_rep
+
+        _ssot_n = biostats_calc.total_n
+        _ssot_alpha = stat_params.get("alpha") if stat_params.get("alpha") is not None else (biostats_calc.parameters_used or {}).get("alpha")
+        _ssot_power = stat_params.get("power") if stat_params.get("power") is not None else (biostats_calc.parameters_used or {}).get("power")
+        _ssot_formula = biostats_calc.formula_id or "SAMPLE_SIZE_REQUIRES_INPUT"
+
+        # Methodological Invariants (strictly synchronized with BIOSTATS_REPORT.json, Section 22 & Section 27)
         if self.study_family in ["scoping_review", "evidence_synthesis"]:
             dossier.set_methodological_invariants(
                 study_family="Scoping Review & Evidence Synthesis (PRISMA-ScR & JBI)",
                 primary_endpoint="نگاشت جامع شواهد، شکاف‌های دانشی، توافق بین داوران (Kappa/ICC) و خلاصه ایمنی (Risk Difference)",
                 sample_size_formula="PRISMA-ScR & JBI Search Saturation across >=3 International Databases (No Cochran/Alpha/Power)",
-                target_n=0,
+                target_n=None,
                 statistical_test="PRISMA-ScR Charting, Cohen's Kappa, ICC, and Descriptive Risk Difference",
-                alpha=0.0,
-                power=0.0
+                alpha=None,
+                power=None
+            )
+        elif self.study_family == "narrative_review":
+            dossier.set_methodological_invariants(
+                study_family="Narrative Review (SANRA 2019)",
+                primary_endpoint="سنتز روایتی ساختاریافته شواهد و نمره کیفیت SANRA (0-12)",
+                sample_size_formula="SANRA Literature Selection & Conceptual Saturation",
+                target_n=None,
+                statistical_test="SANRA 2019 Qualitative & Thematic Evidence Synthesis",
+                alpha=None,
+                power=None
             )
         elif self.study_family in ["usability", "usability_and_digital_health"]:
             dossier.set_methodological_invariants(
                 study_family="Usability & Digital Health Evaluation (Nielsen-Landauer & SUS)",
                 primary_endpoint="نمره کاربردپذیری سیستم (SUS 0-100) و نرخ کشف اشکالات اکتشافی",
-                sample_size_formula="Nielsen-Landauer P(n) = 1 - (1 - L)^n (L=0.31) + SUS Quantitative Cohort",
-                target_n=30,
+                sample_size_formula=_ssot_formula if _ssot_formula != "SAMPLE_SIZE_REQUIRES_INPUT" else "Nielsen-Landauer P(n) = 1 - (1 - L)^n (L=0.31) + SUS Quantitative Cohort",
+                target_n=_ssot_n,
                 statistical_test="Descriptive SUS Scoring, Task Completion Rate, and Heuristic Severity Ranking",
-                alpha=0.05,
-                power=0.80
+                alpha=_ssot_alpha,
+                power=_ssot_power
             )
         elif self.study_family in ["diagnostic", "biomarker"]:
             dossier.set_methodological_invariants(
                 study_family="Diagnostic Accuracy & Biomarker (STARD 2015)",
                 primary_endpoint="حساسیت، ویژگی، PPV، NPV و سطح زیر منحنی ROC (AUC)",
-                sample_size_formula="Buderer's Formula for Diagnostic Sensitivity and Specificity",
-                target_n=727,
+                sample_size_formula=_ssot_formula,
+                target_n=_ssot_n,
                 statistical_test="ROC Curve Analysis (AUC), Youden Index Cut-off, McNemar's Test & Cohen's Kappa",
-                alpha=0.05,
-                power=0.80
+                alpha=_ssot_alpha,
+                power=_ssot_power
             )
         elif self.study_family in ["health_systems", "health_policy", "health_economics"]:
             dossier.set_methodological_invariants(
                 study_family="Health Systems & Policy (Health Economics)",
                 primary_endpoint="شیوع هزینه‌های کمرشکن سلامت (CHE > 40% CTP) و سهم پرداخت از جیب (OOP)",
-                sample_size_formula="Cochran's Formula for Proportions with Cluster Design Effect (DEFF = 1.5)",
-                target_n=642,
+                sample_size_formula=_ssot_formula,
+                target_n=_ssot_n,
                 statistical_test="Multivariable Logistic Regression & Kakwani Concentration Index",
-                alpha=0.05,
-                power=0.85
+                alpha=_ssot_alpha,
+                power=_ssot_power
             )
         elif self.study_family in ["epidemiological", "observational"]:
             dossier.set_methodological_invariants(
                 study_family="Epidemiological Observational (Cross-Sectional)",
                 primary_endpoint="شیوع پیامد، نسبت شانس تعدیل‌شده (AOR) و فواصل اطمینان ۹۵٪",
-                sample_size_formula="Cochran's Formula for Observational Surveys",
-                target_n=428,
+                sample_size_formula=_ssot_formula,
+                target_n=_ssot_n,
                 statistical_test="Multivariable Logistic Regression with STROBE Compliance",
-                alpha=0.05,
-                power=0.85
+                alpha=_ssot_alpha,
+                power=_ssot_power
             )
-        elif self.study_family in ["clinical_rct", "clinical"]:
+        elif self.study_family in ["clinical_rct", "clinical", "cohort"]:
             dossier.set_methodological_invariants(
                 study_family="Clinical Trial (Randomized Controlled Trial)",
                 primary_endpoint="بهبود معنادار بالینی در پیامد اولیه بر پایه MCID و نرخ عوارض جانبی",
-                sample_size_formula="Chow et al. (2017) Two-Sample Parallel Power Formula (n=64/arm, N=128 at d=0.50)",
-                target_n=128,
+                sample_size_formula=_ssot_formula,
+                target_n=_ssot_n,
                 statistical_test="Independent t-test, ANCOVA, and Intention-to-Treat (ITT) Analysis",
-                alpha=0.05,
-                power=0.80
+                alpha=_ssot_alpha,
+                power=_ssot_power
             )
         elif self.study_family in ["in_vivo", "animal"]:
             dossier.set_methodological_invariants(
                 study_family="In Vivo Animal Efficacy",
                 primary_endpoint="بهبود شاخص‌های بافتی، بیومارکرهای سرمی و بقای حیوانات مدل",
-                sample_size_formula="Resource Equation (E = N - B - T) & Cohen's d Power Calculation",
-                target_n=24,
+                sample_size_formula=_ssot_formula,
+                target_n=_ssot_n,
                 statistical_test="Two-Way Repeated Measures ANOVA with Tukey post-hoc test",
-                alpha=0.05,
-                power=0.85
+                alpha=_ssot_alpha,
+                power=_ssot_power
             )
-        else:
+        elif self.study_family in ["in_vitro", "cell_culture", "experimental_in_vitro"]:
             dossier.set_methodological_invariants(
                 study_family="In Vitro Factorial Synergism",
                 primary_endpoint="شاخص ترکیبی (CI) و درصد مرگ برنامه‌ریزی‌شده سلولی (Apoptosis)",
-                sample_size_formula="Resource Equation (E = N - B - T = 30 - 2 - 9 = 19) & Factorial ANOVA Power Analysis",
-                target_n=30,
+                sample_size_formula=_ssot_formula,
+                target_n=_ssot_n,
                 statistical_test="Two-Way Factorial ANOVA with Tukey post-hoc test",
-                alpha=0.05,
-                power=0.852
+                alpha=_ssot_alpha,
+                power=_ssot_power
             )
+        else:
+            from core_policies import ArchetypeUnresolvedError
+            raise ArchetypeUnresolvedError(f"Unsupported study_family for methodological invariants: {self.study_family}")
 
         # Biological / Population Entities (Dynamically extracted from topic / spec)
         terms = kw_info.get("terms", [])
@@ -690,7 +832,15 @@ class MasterResearchPipeline:
                 purity="Specific-Pathogen-Free (SPF) Welfare Verified",
                 source="University Laboratory Animal Center"
             )
-        else:
+        elif self.study_family == "narrative_review":
+            dossier.add_biological_entity(
+                name=f"{model_name}",
+                entity_type="Peer-Reviewed Literature Corpus (SANRA 2019)",
+                identifier="SANRA 2019 Narrative Synthesis",
+                purity="Verified Peer-Reviewed Biomedical Publications",
+                source="PubMed, Europe PMC, Scopus"
+            )
+        elif self.study_family in ["in_vitro", "cell_culture", "experimental_in_vitro"]:
             dossier.add_biological_entity(
                 name=f"{model_name}",
                 entity_type="Cell Line / Biological Model",
@@ -707,17 +857,50 @@ class MasterResearchPipeline:
                     purity=">=95% Analytical Standard",
                     source="Certified Chemical Repository"
                 )
+        else:
+            from core_policies import ArchetypeUnresolvedError
+            raise ArchetypeUnresolvedError(f"Unsupported study_family for biological entities: {self.study_family}")
+
+        if hasattr(self, "_quarantined_records") and self._quarantined_records:
+            dossier.quarantined_records.extend(self._quarantined_records)
 
         # Literature Evidence with Contextual Semantic Tier Classification
         direct_combo_count = 0
         for s in studies[:self.max_refs]:
+            real_pmid = str(s.get("pmid") or "").strip()
+            real_doi = str(s.get("doi") or "").strip()
+            real_title = str(s.get("title") or "").strip()
+            real_authors = s.get("authors")
+            if isinstance(real_authors, str) and real_authors.strip():
+                real_authors = [real_authors.strip()]
+            real_year = s.get("year")
+            real_passages = s.get("passages") or []
+            real_abstract = str(s.get("abstract") or "").strip()
+
+            valid_year = isinstance(real_year, int) or (isinstance(real_year, str) and real_year.strip().isdigit())
+            if (
+                not (real_pmid or real_doi)
+                or not real_title
+                or not (isinstance(real_authors, list) and len(real_authors) > 0)
+                or not valid_year
+                or not (real_passages or real_abstract)
+                or s.get("citable") is False
+            ):
+                dossier.quarantined_records.append({
+                    "pmid": real_pmid,
+                    "doi": real_doi,
+                    "title": real_title,
+                    "reason": s.get("quarantine_reason") or "FAILED_STRICT_METADATA_OR_TEXT_REQUIREMENT",
+                })
+                continue
+
             is_ft = bool(s.get("is_full_text", False) or s.get("has_full_text", False))
             abs_justif = s.get("abstract_only_justification")
             if not is_ft and not abs_justif:
                 abs_justif = "Indexed in PubMed/Europe PMC; open-access full text closed/unindexed. Verified abstract evidence."
 
-            s_title = str(s.get("title", "")).lower()
-            s_abstract = str(s.get("abstract", "")).lower()
+            s_title = real_title.lower()
+            s_abstract = real_abstract.lower()
             haystack = f"{s_title} {s_abstract}"
             has_both_agents = all(t.lower() in haystack for t in terms[:2]) if len(terms) >= 2 else False
             _model_probes = [model_name.lower(), cond_fa.lower(), rpm.get("target_condition", {}).get("name_en", "").lower()]
@@ -735,142 +918,141 @@ class MasterResearchPipeline:
             s["evidence_applicability_tier"] = app_tier
 
             dossier.add_evidence_paper(
-                pmid=s.get("pmid", "00000000"),
-                doi=s.get("doi", "10.1000/fixture"),
-                title=s.get("title", ""),
-                authors=s.get("authors", ["Author A"]),
-                year=s.get("year", 2024),
+                pmid=real_pmid,
+                doi=real_doi,
+                title=real_title,
+                authors=real_authors,
+                year=int(real_year),
                 is_full_text=is_ft,
-                verified=s.get("verified", True),
-                passages=s.get("passages", ["Verified biological efficacy confirmed."]),
-                grade=s.get("grade", "High"),
+                verified=bool(s.get("verified", False)),
+                passages=real_passages if real_passages else [real_abstract[:250]],
+                grade=s.get("grade", "Moderate"),
                 evidence_applicability_tier=app_tier,
                 abstract_only_justification=abs_justif if not is_ft else None,
-                user_approved=True,
+                user_approved=bool(s.get("user_approved", False)),
                 journal=s.get("journal", ""),
-                abstract=s.get("abstract", ""),
+                abstract=real_abstract,
                 review_paragraph=s.get("farsi_synthesis_summary") or s.get("review_paragraph"),
                 extra_metadata=s
             )
 
-        # Negative Search Strategy (Honest, verified against retrieved corpus & archetype-gated)
+        # Negative Search Strategy (Live verified hit counts in online/auto mode; explicitly unverified offline)
         custom_neg = self.spec_data.get("negative_search_strategy")
         if custom_neg:
             neg_log = custom_neg
-        elif len(interventions_list) >= 2 and self.study_family == "in_vitro":
-            a1_n = interventions_list[0].get("name", terms[0] if terms else "مداخله اول")
-            a2_n = interventions_list[1].get("name", terms[1] if len(terms) > 1 else "مداخله دوم")
-            if direct_combo_count == 0:
+        elif self.mode in ["offline", "fixture"]:
+            dossier.negative_search_verification = {
+                "status": "SEARCH_BOUNDARY_OFFLINE_UNVERIFIED",
+                "pubmed_hits": None,
+                "epmc_hits": None,
+                "exact_query": kw_info.get("canonical_query", ""),
+            }
+            neg_log = (
+                "SEARCH_BOUNDARY_OFFLINE_UNVERIFIED: استعلام زنده پایگاه‌های PubMed/Europe PMC در حالت آفلاین اجرا نشده است "
+                "و ادعای صفر یافته (0 hits) در متون نهایی مجاز نیست."
+            )
+        else:
+            from datetime import datetime, timezone
+            from mesh_query_expander import MeSHQueryExpander
+            neg_query = MeSHQueryExpander.build_tier1_precision_mesh_query(self.topic, self.keywords)
+            pm_count_res = self.adapter.count_pubmed_hits(neg_query, mode="online")
+            epmc_count_res = self.adapter.count_europe_pmc_hits(neg_query, mode="online")
+            pm_hits = pm_count_res.get("hit_count")
+            epmc_hits = epmc_count_res.get("hit_count")
+            ts_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            dossier.negative_search_verification = {
+                "pubmed_hits": pm_hits,
+                "epmc_hits": epmc_hits,
+                "exact_query": neg_query,
+                "timestamp_utc": ts_utc,
+            }
+            if pm_hits == 0 and epmc_hits == 0:
                 neg_log = (
-                    f"بر اساس استراتژی جستجوی بولین و استعلام نظام‌مند از پایگاه‌های مرجع بین‌المللی PubMed/MEDLINE و Europe PMC "
-                    f"با استفاده از توصیف‌گرهای موضوعی استاندارد (MeSH) شامل {a1_n}، {a2_n} و {cond_fa} ({sys_fa}) تا تاریخ جاری، "
-                    f"صفر یافته (0 hits) برای ارزیابی ماتریس فاکتوریل هم‌افزایی و تایید ارتوگونال آپوپتوز این ترکیب مستقیم در این مدل به ثبت رسیده است."
+                    f"بر اساس استعلام زنده بولین از پایگاه‌های PubMed و Europe PMC در تاریخ {ts_utc} با عبارت `{neg_query}`، "
+                    f"صفر یافته (0 hits) در هر دو پایگاه ثبت گردید."
                 )
             else:
+                total_hits = (pm_hits or 0) + (epmc_hits or 0)
                 neg_log = (
-                    f"بر اساس استراتژی جستجوی بولین و استعلام نظام‌مند از پایگاه‌های مرجع بین‌المللی PubMed/MEDLINE و Europe PMC "
-                    f"با استفاده از توصیف‌گرهای موضوعی استاندارد (MeSH) شامل {a1_n} و {a2_n}، اگرچه {direct_combo_count} مطالعه مرتبط اولیه شناسایی گردید، "
-                    f"اما صفر یافته (0 hits) برای پروتکل یکپارچه شامل ماتریس غلظت‌های ثابت Chou-Talalay، کنترل تداخل نوری بلانک بدون سلول و تایید ارتوگونال آپوپتوز در {sys_fa} ثبت شده است."
+                    f"در استعلام زنده تاریخ {ts_utc} از پایگاه‌های PubMed ({pm_hits} رکورد) و Europe PMC ({epmc_hits} رکورد)، "
+                    f"مجموعاً {total_hits} رکورد اولیه بازیابی شد که پس از غربالگری، خلأ پژوهشی در ابعاد متدولوژیک/جمعیتی طرح حاضر مشخص گردید."
                 )
-        else:
-            neg_log = (
-                f"بر اساس استراتژی جستجوی بولین و استعلام نظام‌مند از پایگاه‌های مرجع بین‌المللی PubMed/MEDLINE و Europe PMC "
-                f"با استفاده از توصیف‌گرهای موضوعی استاندارد (MeSH) تا تاریخ جاری، صفر یافته (0 hits) برای پروتکل ساختاریافته حاضر در {sys_fa} به ثبت رسیده است."
-            )
         dossier.set_negative_search_strategy(neg_log)
 
-        # Comparative / Contradictory Evidence & Resolution (Polymorphic across all 7+1 Archetypes)
-        p1 = studies[0].get("pmid", "30000001") if len(studies) > 0 else "30000001"
-        p2 = studies[1].get("pmid", "30000002") if len(studies) > 1 else p1
-        t1_short = (studies[0].get("title", "مطالعه اول")[:70] if len(studies) > 0 else "مطالعه اول")
-        t2_short = (studies[1].get("title", "مطالعه دوم")[:70] if len(studies) > 1 else "مطالعه دوم")
+        # Authentic Comparative / Contradictory Evidence Extraction (Zero Fabricated Claims)
+        from generic_contradiction_engine import GenericContradictionEngine
+        verified_ev = dossier.literature_evidence
+        pos_candidates = []
+        neg_candidates = []
+        neg_cues = ("no effect", "null", "ineffective", "failed", "resistance", "adverse", "toxicity", "no significant difference", "did not improve")
+        pos_cues = ("improved", "significant reduction", "effective", "inhibited", "synerg", "increased survival", "protective")
+        for ev in verified_ev:
+            ev_text = f"{ev.get('title', '')} {ev.get('abstract', '')} {' '.join(ev.get('passages', []))}".strip()
+            ev_low = ev_text.lower()
+            ev_id = ev.get("pmid") or ev.get("doi") or ""
+            ev_quote = (ev.get("passages") or [ev.get("abstract", "")])[0][:240]
+            if any(c in ev_low for c in neg_cues) and ev_quote:
+                neg_candidates.append({
+                    "study_id": ev_id,
+                    "verbatim_quote": ev_quote,
+                    "primary_findings": ev_quote,
+                    "title": ev.get("title", ""),
+                    "context_parameters": ev.get("design_specific_attributes", {}),
+                })
+            elif any(c in ev_low for c in pos_cues) and ev_quote:
+                pos_candidates.append({
+                    "study_id": ev_id,
+                    "verbatim_quote": ev_quote,
+                    "primary_findings": ev_quote,
+                    "title": ev.get("title", ""),
+                    "context_parameters": ev.get("design_specific_attributes", {}),
+                })
 
+        if pos_candidates and neg_candidates:
+            pos_item = pos_candidates[0]
+            neg_item = neg_candidates[0]
+            if pos_item["study_id"] != neg_item["study_id"]:
+                discrepancy = GenericContradictionEngine.analyze_discrepancy(pos_item, neg_item)
+                dossier.add_contradictory_finding(
+                    topic=f"اختلاف یافته‌های تجربی/بالینی مستند ({discrepancy.get('contradiction_type', 'CONTEXTUAL_DISAGREEMENT')})",
+                    reported_claim_a=pos_item["verbatim_quote"],
+                    citation_a=f"PMID/ID: {pos_item['study_id']}",
+                    reported_claim_b=neg_item["verbatim_quote"],
+                    citation_b=f"PMID/ID: {neg_item['study_id']}",
+                    resolution_rationale=discrepancy.get("scientific_rationale", "تبیین تفاوت بر پایه متغیرهای زمینه‌ای و طراحی مطالعه.")
+                )
+                dossier.contradiction_status = "VERIFIED_CONTRADICTIONS_IDENTIFIED"
+            else:
+                dossier.contradiction_status = "NO_RELEVANT_CONTRADICTING_EVIDENCE_IDENTIFIED_WITHIN_SEARCH_BOUNDARY"
+        else:
+            dossier.contradiction_status = "NO_RELEVANT_CONTRADICTING_EVIDENCE_IDENTIFIED_WITHIN_SEARCH_BOUNDARY"
+
+        # Archetype-appropriate methodological limitations
         if self.study_family in ["scoping_review", "evidence_synthesis"]:
-            dossier.add_contradictory_finding(
-                topic="تفاوت در تعاریف پیامد و شاخص‌های گزارش‌دهی میان مطالعات اولیه",
-                reported_claim_a=f"در مطالعه اول ({t1_short})، تمرکز بر گزارش پیامدهای کوتاه‌مدت در جمعیت محدود بوده است.",
-                citation_a=f"PMID: {p1}",
-                reported_claim_b=f"در مطالعه دوم ({t2_short})، ناهمگونی روش‌شناختی در دسته‌بندی بافتار و معیارهای ایمنی مشاهده شده است.",
-                citation_b=f"PMID: {p2}",
-                resolution_rationale="اعمال ماتریس یکپارچه استخراج داده JBI PCC با غربالگری مستقل دو پژوهشگر و سنجش توافق کاپا."
-            )
             dossier.add_limitation("ناهمگونی طراحی و تعاریف گزارش‌شده در مطالعات اولیه منتشرشده.")
             dossier.add_limitation("احتمال سوگیری انتشار در مطالعات با نتایج منفی یا عدم دسترسی به برخی منابع خاکستری.")
+        elif self.study_family == "narrative_review":
+            dossier.add_limitation("ماهیت مرور روایتی و عدم اجرای متاآنالیز کمی یا ناهمگونی سطح شواهد در مطالعات اولیه.")
+            dossier.add_limitation("احتمال سوگیری انتشار (Publication Bias) در گزارش نتایج منفی یا عوارض نادر در پایگاه‌های نمایه شده.")
         elif self.study_family in ["usability", "usability_and_digital_health"]:
-            dossier.add_contradictory_finding(
-                topic="تفاوت در نرخ خطای کاربردپذیری میان کاربران تازه‌کار و باسابقه",
-                reported_claim_a=f"در مطالعه اول ({t1_short})، کاربران تازه‌کار با خطاهای ناوبری بیشتر مواجه شدند.",
-                citation_a=f"PMID: {p1}",
-                reported_claim_b=f"در مطالعه دوم ({t2_short})، ارزیاب‌های خبره عمدتاً نقایص تطابق جریان کار بالینی را گزارش کردند.",
-                citation_b=f"PMID: {p2}",
-                resolution_rationale="ترکیب ارزیابی اکتشافی نیلسن-لاندائر توسط متخصصان و آزمون کمی SUS در کاربران نهایی واقعی."
-            )
             dossier.add_limitation("اثر یادگیری در تکرار تکالیف متوالی توسط یک کاربر.")
             dossier.add_limitation("تفاوت سطح سواد دیجیتال اولیه شرکت‌کنندگان.")
         elif self.study_family in ["health_systems", "health_policy", "health_economics"]:
-            dossier.add_contradictory_finding(
-                topic="تفاوت در برآورد سهم پرداخت از جیب (OOP) و شیوع هزینه‌های کمرشکن سلامت (CHE)",
-                reported_claim_a=f"در مطالعه اول ({t1_short})، بار مالی عمدتاً بر پایه مخارج بستری گزارش شده است.",
-                citation_a=f"PMID: {p1}",
-                reported_claim_b=f"در مطالعه دوم ({t2_short})، تفاوت در سهم هزینه‌های سرپایی و دارویی به عنوان عامل اصلی مواجهه با CHE معرفی شده است.",
-                citation_b=f"PMID: {p2}",
-                resolution_rationale="به‌کارگیری رویکرد جامع دوگانه استانداردهای WHO و بانک جهانی (آستانه‌های ۱۰٪ کل و ۴۰٪ ظرفیت پرداخت) و تفکیک مخارج مستقیم و غیرمستقیم."
-            )
             dossier.add_limitation("محدودیت عدم ثبت کامل هزینه‌های غیرمستقیم و غیراقتصادی در صورت‌حساب‌های اداری و لزوم اتکا به پرسشنامه‌های خوداظهاری.")
             dossier.add_limitation("احتمال سوگیری یادآوری (Recall Bias) در گزارش‌دهی هزینه‌های خانوار در دوره‌های زمانی بیش از یک ماه.")
         elif self.study_family in ["diagnostic", "biomarker"]:
-            dossier.add_contradictory_finding(
-                topic="تفاوت در نقطه برش بهینه (Cut-off) و حساسیت و ویژگی آزمون در جمعیت‌های ناهمگن",
-                reported_claim_a=f"در مطالعه اول ({t1_short})، حساسیت تشخیصی بالاتر در نقاط برش پایین‌تر به دست آمده است.",
-                citation_a=f"PMID: {p1}",
-                reported_claim_b=f"در مطالعه دوم ({t2_short})، ویژگی تشخیصی با افزایش نقطه برش ارتقا یافته اما موارد منفی کاذب افزایش داشته است.",
-                citation_b=f"PMID: {p2}",
-                resolution_rationale="تعیین نقطه برش بهینه با منحنی ROC و بیشینه شاخص یودن (Youden's Index) در کنار آزمون استاندارد طلایی مستقل."
-            )
             dossier.add_limitation("لزوم کنترل موارد بینابینی و خاکستری در سنجش بیومارکرها جهت پرهیز از طبقه‌بندی نادرست.")
             dossier.add_limitation("مهار سوگیری طیف (Spectrum Bias) از طریق نمونه‌گیری متوالی از کلیه بیماران دارای شک بالینی.")
         elif self.study_family in ["epidemiological", "observational"]:
-            dossier.add_contradictory_finding(
-                topic="تفاوت در برآورد میزان شیوع و نسبت شانس مواجهه در مطالعات با حجم نمونه متفاوت",
-                reported_claim_a=f"در مطالعه اول ({t1_short})، ارتباط قوی‌تر میان متغیر مستقل و پیامد در تحلیل تک‌متغیره گزارش شده است.",
-                citation_a=f"PMID: {p1}",
-                reported_claim_b=f"در مطالعه دوم ({t2_short})، پس از تعدیل متغیرهای مخدوش‌گر، شدت ارتباط آماری تعدیل گردیده است.",
-                citation_b=f"PMID: {p2}",
-                resolution_rationale="استفاده از مدل رگرسیون لجستیک چندمتغیره جهت استخراج نسبت شانس تعدیل‌شده (AOR) با کنترل کامل مخدوش‌کننده‌ها."
-            )
             dossier.add_limitation("ماهیت مقطعی مطالعه و عدم امکان استنتاج قطعی علیت (Causality).")
             dossier.add_limitation("احتمال وجود مخدوش‌کننده‌های باقی‌مانده ثبت‌نشده در پرسشنامه‌ها.")
-        elif self.study_family in ["clinical_rct", "clinical"]:
-            dossier.add_contradictory_finding(
-                topic="تفاوت در میزان پاسخ‌دهی بالینی و بروز عوارض جانبی در زیرگروه‌های مختلف بیماران",
-                reported_claim_a=f"در مطالعه اول ({t1_short})، پاسخ بالینی سریع‌تر با دوز بالاتر مشاهده شده است.",
-                citation_a=f"PMID: {p1}",
-                reported_claim_b=f"در مطالعه دوم ({t2_short})، افزایش دوز موجب افزایش عدم تحمل گوارشی و افت پایبندی به درمان شده است.",
-                citation_b=f"PMID: {p2}",
-                resolution_rationale="پایش دوز بهینه و اعمال تحلیل قصد درمان (Intention-to-Treat) جهت خنثی‌سازی اثر افت بیماران."
-            )
+        elif self.study_family in ["clinical_rct", "clinical", "cohort"]:
             dossier.add_limitation("احتمال افت بیماران در طول دوره پیگیری (Loss to Follow-up) و نیاز به تحلیل حساسیت.")
             dossier.add_limitation("محدودیت دوره پیگیری بالینی در ارزیابی اثربخشی و بقای درازمدت.")
         elif self.study_family in ["in_vivo", "animal"]:
-            dossier.add_contradictory_finding(
-                topic="تفاوت در دوز مؤثر حیوانی و درصد مهار رشد ضایعه در گونه‌ها و سویه‌های مختلف",
-                reported_claim_a=f"در مطالعه اول ({t1_short})، مهار تومور در دوزهای پایین حیوانی گزارش گردیده است.",
-                citation_a=f"PMID: {p1}",
-                reported_claim_b=f"در مطالعه دوم ({t2_short})، نیاز به دوزهای بالاتر برای غلبه بر پاک‌سازی کلیوی و متابولیسم کبدی ذکر شده است.",
-                citation_b=f"PMID: {p2}",
-                resolution_rationale="انطباق دوز بر مبنای سطح مقطع بدنی (BSA) و مدل‌سازی فارماکوکینتیک جونده."
-            )
             dossier.add_limitation("تفاوت‌های فیزیولوژیک و فارماکوکینتیک مدل حیوانی با انسان در تعمیم‌پذیری بالینی.")
             dossier.add_limitation("تأثیر استرس محیطی و شرایط نگهداری بر نوسانات بیومارکرهای سرمی حیوان.")
         else:
-            dossier.add_contradictory_finding(
-                topic="تفاوت در پنجره غلظت موثر، زمان مواجهه و حساسیت مدل‌های سلولی در مطالعات پیشین",
-                reported_claim_a=f"در مطالعه اول ({t1_short})، پاسخ زیستی در شرایط تک‌عاملی یا بازه غلظتی محدود گزارش شده است.",
-                citation_a=f"PMID: {p1}",
-                reported_claim_b=f"در مطالعه دوم ({t2_short})، تفاوت در حساسیت رده سلولی و وابستگی پاسخ به زمان مواجهه (۲۴ تا ۷۲ ساعت) مشاهده می‌شود.",
-                citation_b=f"PMID: {p2}",
-                resolution_rationale="یکنواخت‌سازی شرایط آزمایش از طریق طراحی دو فازی (تعیین دقیق IC50 تک‌دارویی در فاز اول و ماتریس نسبت ثابت هم‌توان در فاز دوم در بازه‌های ۲۴، ۴۸ و ۷۲ ساعت)."
-            )
             dossier.add_limitation("محدودیت ترجمان برون‌تنی (In Vitro): نیاز به تایید درون‌تنی به دلیل تفاوت در فارماکوکینتیک و دسترسی زیستی سیستمیک.")
             dossier.add_limitation("لزوم کنترل تداخلات فتومتریک و طیفی در چاهک‌های آزمایش با استفاده از کنترل بلانک بدون سلول (Cell-Free Blank).")
 
@@ -893,6 +1075,12 @@ class MasterResearchPipeline:
         dossier.export_markdown(dossier_md)
         print(f"  ▪ Exported Dossier JSON: {dossier_json}")
         print(f"  ▪ Exported Dossier Markdown: {dossier_md}")
+
+        # Stage-1 Compact Evidence Cards (<= 6,000 tokens) BEFORE drafting
+        from build_evidence_cards import build_evidence_cards
+        cards_path = os.path.join(self.output_dir, "EVIDENCE_CARDS.json")
+        self._evidence_cards = build_evidence_cards(dossier.literature_evidence or [], output_path=cards_path)
+        print(f"  ▪ Exported Compact Evidence Cards: {cards_path} (~{self._evidence_cards.get('token_estimate', 0)} tokens)")
 
         # 4. Construct Literature Citation Graph & Interactive Cytoscape HTML Visualizer (v12.0 Engine)
         print(f"  ▪ Constructing Literature Citation Graph & Concept Network (v12.0 Engine)...")
@@ -1016,6 +1204,8 @@ class MasterResearchPipeline:
 
         if self.study_family in ["scoping_review", "evidence_synthesis"]:
             primary_sys = f"پیکره مطالعات اولیه منتشرشده مرتبط با {cond_fa} در چارچوب PCC"
+        elif self.study_family == "narrative_review":
+            primary_sys = f"پیکره مقالات علمی و مرورهای مرجع مرتبط با {cond_fa} منطبق بر SANRA"
         elif self.study_family in ["usability", "usability_and_digital_health"]:
             primary_sys = f"کاربران نهایی و کارشناسان سلامت دیجیتال در حوزه {cond_fa}"
         elif self.study_family in ["health_systems", "health_policy", "health_economics"]:
@@ -1031,8 +1221,11 @@ class MasterResearchPipeline:
             primary_sys = f"رده سلولی {' و '.join(unique_cells)}"
         elif self.study_family in ["in_vivo", "animal"]:
             primary_sys = "مدل حیوانی آزمایشگاهی استاندارد"
-        else:
+        elif self.study_family in ["in_vitro", "cell_culture", "experimental_in_vitro"]:
             primary_sys = f"رده‌های سلولی استاندارد {cond_fa} و رده سلولی نرمال کنترل"
+        else:
+            from core_policies import ArchetypeUnresolvedError
+            raise ArchetypeUnresolvedError(f"Unsupported study_family for primary system resolution: {self.study_family}")
 
         # 3. Extract interventions (Persian chunks from "اثر ... و ... بر" or English terms)
         interventions = []
@@ -1064,6 +1257,10 @@ class MasterResearchPipeline:
                 interventions = [
                     {"name": terms[0] if terms else "محور مفهوم اصلی (PCC Concept)", "chemical_or_biological_class": "مفهوم مرور دامنه‌ای", "role": "PCC_CONCEPT"}
                 ]
+            elif self.study_family == "narrative_review":
+                interventions = [
+                    {"name": terms[0] if terms else "محور سنتز روایتی (SANRA Axis)", "chemical_or_biological_class": "محور سنتز علمی", "role": "NARRATIVE_SYNTHESIS_AXIS"}
+                ]
             elif self.study_family in ["usability", "usability_and_digital_health"]:
                 interventions = [
                     {"name": terms[0] if terms else "سامانه سلامت دیجیتال مورد ارزیابی", "chemical_or_biological_class": "ابزار یا رابط کاربری سلامت", "role": "SYSTEM_INTERVENTION"}
@@ -1078,17 +1275,25 @@ class MasterResearchPipeline:
                     {"name": terms[0] if terms else "آزمون شاخص تشخیصی (Index Test)", "chemical_or_biological_class": "کیت یا بیومارکر تشخیصی", "role": "INDEX_TEST"},
                     {"name": terms[1] if len(terms) > 1 else "آزمون استاندارد مرجع (Reference Standard)", "chemical_or_biological_class": "استاندارد طلایی تشخیصی", "role": "REFERENCE_STANDARD"}
                 ]
-            else:
+            elif self.study_family in ["in_vitro", "cell_culture", "experimental_in_vitro", "in_vivo", "animal", "clinical_rct", "clinical", "cohort", "epidemiological", "observational"]:
                 interventions = [
                     {"name": terms[0] if terms else "مداخله اول", "chemical_or_biological_class": "ترکیب فعال زیستی", "role": "PRIMARY_AGENT"},
                     {"name": terms[1] if len(terms) > 1 else "مداخله دوم", "chemical_or_biological_class": "عامل درمانی کمکی", "role": "SECONDARY_AGENT"}
                 ]
+            else:
+                from core_policies import ArchetypeUnresolvedError
+                raise ArchetypeUnresolvedError(f"Unsupported study_family for interventions resolution: {self.study_family}")
 
         # 4. Primary outcomes
         if self.study_family in ["scoping_review", "evidence_synthesis"]:
             primary_outcomes = [
                 {"name": "توزیع، فراوانی و ویژگی‌های مطالعات اولیه در چارچوب JBI PCC", "type": "EVIDENCE_MAP", "measurement_unit": "فراوانی و درصد (%)"},
                 {"name": "ضریب توافق بین ارزیاب‌ها (Cohen's Kappa) و خلاصه شاخص‌های ایمنی (Risk Difference)", "type": "EFFICACY", "measurement_unit": "Kappa / RD (95% CI)"}
+            ]
+        elif self.study_family == "narrative_review":
+            primary_outcomes = [
+                {"name": "سنتز روایتی شواهد علمی و همگرایی یافته‌ها در چارچوب SANRA 2019", "type": "EVIDENCE_MAP", "measurement_unit": "نمره کیفیت SANRA (0-12)"},
+                {"name": "تطبیق و مقایسه کیفی شواهد موافق و متعارض در متون منتشرشده", "type": "NARRATIVE_SYNTHESIS", "measurement_unit": "گزارش کیفی"}
             ]
         elif self.study_family in ["usability", "usability_and_digital_health"]:
             primary_outcomes = [
@@ -1138,6 +1343,9 @@ class MasterResearchPipeline:
         if self.study_family in ["scoping_review", "evidence_synthesis"]:
             framework_code = "SCOPING_REVIEW"
             domain_name = "evidence_synthesis"
+        elif self.study_family in ["narrative_review"]:
+            framework_code = "NARRATIVE_REVIEW"
+            domain_name = "evidence_synthesis"
         elif self.study_family in ["usability", "usability_and_digital_health"]:
             framework_code = "USABILITY_AND_DIGITAL_HEALTH"
             domain_name = "digital_health_informatics"
@@ -1156,9 +1364,11 @@ class MasterResearchPipeline:
         elif self.study_family in ["in_vivo", "animal"]:
             framework_code = "EXPERIMENTAL_ANIMAL"
             domain_name = "experimental_animal"
-        else:
+        elif self.study_family in ["in_vitro", "cell_culture", "experimental_in_vitro"]:
             framework_code = "EXPERIMENTAL_IN_VITRO"
             domain_name = "oncology" if "Neoplasm" in cond_en or "سرطان" in cond_fa else "biomedical_pharmacology"
+        else:
+            raise ValueError(f"Unsupported or unresolved study_family '{self.study_family}' (fail-closed).")
 
         base_rpm = {
             "domain": domain_name,
@@ -1198,14 +1408,27 @@ class MasterResearchPipeline:
         kw_info = self.extract_keywords()
         rpm = self.build_research_problem_model(kw_info)
 
-        # Wire MethodologyResearchSubagent cohesive protocol derivation
+        # Wire MethodologyResearchSubagent cohesive protocol derivation with full spec context
         from methodology_research_subagent import MethodologyResearchSubagent
         intv_names = [i.get("name", "مداخله") for i in rpm.get("interventions_or_exposures", []) if isinstance(i, dict)]
+        _protocol_ctx = {
+            "study_family": self.study_family,
+            "framework": rpm.get("framework"),
+            "statistical_parameters": self.spec_data.get("statistical_parameters") or {},
+            "species": self.spec_data.get("species"),
+            "strain": self.spec_data.get("strain"),
+            "sex": self.spec_data.get("sex"),
+            "age_weeks": self.spec_data.get("age_weeks"),
+            "age_range": self.spec_data.get("age_range"),
+            "primary_outcome": self.spec_data.get("primary_outcome"),
+            "biosafety_level": self.spec_data.get("biosafety_level"),
+            "num_groups": self.spec_data.get("num_groups"),
+        }
         cohesive_protocol = MethodologyResearchSubagent.derive_cohesive_protocol(
             topic=self.topic,
             target_model=rpm.get("population_or_model", {}).get("primary_system", "مدل هدف پژوهش"),
             interventions=intv_names,
-            context={"study_family": self.study_family, "framework": rpm.get("framework")}
+            context=_protocol_ctx
         )
 
         tkg_synth = None
@@ -1245,18 +1468,21 @@ class MasterResearchPipeline:
             "study_type": (
                 cohesive_protocol.formatted_sections_fa.get(14) or
                 ("مطالعه ثانویه مرور دامنه‌ای و سنتز شواهد (PRISMA-ScR & JBI)" if self.study_family in ["scoping_review", "evidence_synthesis"]
+                 else "مطالعه مرور روایتی ساختاریافته (SANRA 2019)" if self.study_family in ["narrative_review"]
                  else "مطالعه ارزیابی کاربردپذیری و سلامت دیجیتال (Nielsen & SUS)" if self.study_family in ["usability", "usability_and_digital_health"]
                  else "مطالعه کاربردی-مقطعی اقتصاد سلامت" if self.study_family in ["health_systems", "health_policy", "health_economics"]
                  else "مطالعه ارزیابی دقت تشخیصی و بیومارکر" if self.study_family in ["diagnostic", "biomarker"]
                  else "مطالعه مشاهده‌ای تحلیلی مقطعی" if self.study_family in ["epidemiological", "observational"]
                  else "کارآزمایی بالینی تصادفی‌سازی‌شده کنترل‌دار" if self.study_family in ["clinical_rct", "clinical", "cohort"]
                  else "مطالعه تجربی پیش‌بالینی درون‌تنی حیوانی" if self.study_family in ["in_vivo", "animal"]
-                 else f"تجربی مداخله‌ای ({dossier.methodological_invariants.get('study_family', 'in_vitro')})")
+                 else "مطالعه تجربی برون‌تنی سلولی (In Vitro)" if self.study_family in ["in_vitro", "cell_culture", "experimental_in_vitro"]
+                 else f"طراحی نامشخص ({self.study_family})")
             ),
             "primary_endpoint": dossier.methodological_invariants.get("primary_endpoint"),
             "sample_size_justification": f"محاسبه بر مبنای {dossier.methodological_invariants.get('sample_size_formula')}",
             "target_population": rpm.get("population_or_model", {}).get("primary_system") or (
                 "مطالعات اولیه منتشرشده منطبق بر چارچوب PCC" if self.study_family in ["scoping_review", "evidence_synthesis"]
+                else "متون علمی و شواهد منتشرشده مرتبط با موضوع مرور روایتی (SANRA)" if self.study_family in ["narrative_review"]
                 else "کاربران نهایی و متخصصان سلامت دیجیتال" if self.study_family in ["usability", "usability_and_digital_health"]
                 else "جامعه خانوارها و بیماران مراجعه‌کننده به مراکز درمانی" if self.study_family in ["health_systems", "health_policy", "health_economics"]
                 else "بیماران مشکوک مراجعه‌کننده جهت ارزیابی تشخیصی" if self.study_family in ["diagnostic", "biomarker"]
@@ -1281,7 +1507,99 @@ class MasterResearchPipeline:
             if k not in ("studies", "proposal_research_dossier", "research_problem_model") and v:
                 proposal_data[k] = v
 
-        res = ProposalGenerator.generate_and_save(proposal_data, md_path, docx_path, format="28")
+        # Pre-Drafting: Reuse or generate BIOSTATS_REPORT.json (Single Source of Truth)
+        biostats_path = os.path.join(self.output_dir, "BIOSTATS_REPORT.json")
+        if hasattr(self, "_biostats_report") and isinstance(self._biostats_report, dict) and os.path.exists(biostats_path):
+            biostats_rep = self._biostats_report
+        else:
+            from verify_biostatistics import SampleSizeCalculator, generate_biostats_report
+            stat_params = self.spec_data.get("statistical_parameters") or {}
+            biostats_calc = SampleSizeCalculator.compute(self.study_family, stat_params)
+            biostats_rep = generate_biostats_report(
+                archetype=self.study_family,
+                computed_values={
+                    "total_n": biostats_calc.total_n,
+                    "final_n": biostats_calc.total_n,
+                    "per_arm_n": biostats_calc.per_arm_n,
+                    "formula_id": biostats_calc.formula_id,
+                    **(biostats_calc.parameters_used or {}),
+                },
+                inputs_provenance=stat_params,
+                formula_latex=biostats_calc.latex_equation or "",
+                output_path=biostats_path,
+            )
+        proposal_data["biostats_report"] = biostats_rep
+
+        res = ProposalGenerator.generate_and_save(
+            proposal_data,
+            md_path,
+            docx_path,
+            format="28",
+            enable_legacy_regex_remediation=bool(self.spec_data.get("enable_legacy_regex_remediation", False)),
+        )
+        res["biostats_report_path"] = biostats_path
+
+        # Phase 4/5 Remediation Wiring: Evidence Cards + Section Store + Context Slicing + Zero-Token Gate + Python SRO + Token Telemetry
+        from build_evidence_cards import build_evidence_cards
+        from context_slicer import build_critic_slices
+        from core_policies import parse_proposal_sections
+        from deterministic_proposal_gate import run_deterministic_gate
+        from section_patcher import apply_section_patches
+        from sro_aggregator import aggregate_study_section
+        from token_tracker import TokenTracker
+
+        tracker = TokenTracker(budget_ceiling_tokens=120000)
+
+        cards_path = os.path.join(self.output_dir, "EVIDENCE_CARDS.json")
+        if hasattr(self, "_evidence_cards") and isinstance(self._evidence_cards, dict) and os.path.exists(cards_path):
+            cards_payload = self._evidence_cards
+        else:
+            cards_payload = build_evidence_cards(dossier.literature_evidence or [], output_path=cards_path)
+        res["evidence_cards_path"] = cards_path
+
+        with open(md_path, "r", encoding="utf-8") as mf:
+            md_body = mf.read()
+
+        parsed_secs = {str(k): v for k, v in parse_proposal_sections(md_body).items()}
+        sections_json_path = os.path.join(self.output_dir, "proposal_sections.json")
+        apply_section_patches(parsed_secs, {}, sections_json_path=sections_json_path)
+        res["proposal_sections_path"] = sections_json_path
+
+        # Context Slicing for Layer 2 parallel critics
+        slices_res = build_critic_slices(
+            sections=parsed_secs,
+            spec=self.spec_data,
+            biostats=biostats_rep,
+            evidence_cards=cards_payload,
+            output_dir=self.output_dir,
+        )
+        res["critic_slice_methodology_path"] = os.path.join(self.output_dir, "CRITIC_SLICE_METHODOLOGY.json")
+        res["critic_slice_evidence_path"] = os.path.join(self.output_dir, "CRITIC_SLICE_EVIDENCE.json")
+        _ = slices_res
+
+        gate_path = os.path.join(self.output_dir, "DETERMINISTIC_GATE_REPORT.json")
+        gate_rep = run_deterministic_gate(
+            md_body,
+            evidence_cards=cards_payload,
+            biostats_report=biostats_rep,
+            output_path=gate_path,
+            proposal_spec=self.spec_data,
+        )
+        res["deterministic_gate_path"] = gate_path
+
+        sro_path = os.path.join(self.output_dir, "REVISION_PATCH_PLAN.json")
+        sro_plan = aggregate_study_section(
+            [],
+            deterministic_gate_report=gate_rep,
+            current_round=1,
+            output_path=sro_path,
+            deterministic_only=True,
+        )
+        res["revision_patch_plan_path"] = sro_path
+
+        token_rep_path = os.path.join(self.output_dir, "RUN_TOKEN_REPORT.json")
+        tracker.save(token_rep_path)
+        res["run_token_report_path"] = token_rep_path
         mgr = res.get('mock_grant_review', {})
         mgr_score = mgr.get('overall_score', mgr.get('composite_score', 'N/A'))
         mgr_verdict = mgr.get('funding_verdict', mgr.get('verdict', 'N/A'))
@@ -1354,20 +1672,22 @@ class MasterResearchPipeline:
 
 
 def main():
+    from sro_aggregator import MAX_REVISION_ROUNDS
     parser = argparse.ArgumentParser(description="Proposal-Nevisi Autonomous Two-Loop Pipeline")
     parser.add_argument("--topic", type=str, required=True, help="Biomedical research topic in Persian or English")
     parser.add_argument("--keywords", type=str, default="", help="Comma-separated English search terms or MeSH headings (optional)")
-    parser.add_argument("--study-family", type=str, default="auto", help="Study design family (auto, in_vitro, in_vivo, clinical_rct, cohort, epidemiological, health_systems, diagnostic, scoping_review, usability)")
+    parser.add_argument("--study-family", type=str, default="auto", help="Study design family (auto, in_vitro, in_vivo, clinical_rct, cohort, epidemiological, health_systems, diagnostic, scoping_review, narrative_review, usability)")
     parser.add_argument("--output-dir", type=str, default="./output", help="Directory where artifacts are exported")
     parser.add_argument("--mode", type=str, default="auto", help="Execution mode (auto, live, offline)")
     parser.add_argument("--min-refs", type=int, default=15, help="Minimum verified literature references")
     parser.add_argument("--max-refs", type=int, default=20, help="Maximum references (<= 25 hard ceiling)")
     parser.add_argument("--spec-file", type=str, default="", help="Optional JSON specification file generated by Cognitive Subagents")
     parser.add_argument("--fixture-corpus", type=str, default="", help="Optional path to offline/fixture PubMed corpus JSON")
-    parser.add_argument("--max-iterations", type=int, default=10, help="Maximum closed-loop remediation iterations (default: 10)")
+    parser.add_argument("--max-iterations", type=int, default=MAX_REVISION_ROUNDS, help=f"Maximum closed-loop remediation iterations (default: {MAX_REVISION_ROUNDS})")
     parser.add_argument("--no-humanize", action="store_true", help="Disable anti-AI humanization pass")
     parser.add_argument("--burstiness-target", type=float, default=8.5, help="Target sentence length std dev (default: 8.5)")
     parser.add_argument("--reuse-dossier", action="store_true", help="Reuse existing PROPOSAL_RESEARCH_DOSSIER.json from output directory to skip retrieval during closed-loop refinement")
+    parser.add_argument("--stage1-only", action="store_true", help="Run Stage 1 retrieval, verification, EVIDENCE_CARDS.json, and BIOSTATS_REPORT.json only (0 LLM tokens)")
     args = parser.parse_args()
 
     pipeline = MasterResearchPipeline(
@@ -1385,7 +1705,10 @@ def main():
         reuse_dossier=args.reuse_dossier,
         fixture_corpus_path=args.fixture_corpus or None
     )
-    pipeline.run()
+    if args.stage1_only:
+        pipeline.execute_inner_loop()
+    else:
+        pipeline.run()
 
 
 if __name__ == "__main__":

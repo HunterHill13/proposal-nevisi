@@ -134,8 +134,9 @@ class PersianMedicalTypographyLinter:
         current_text = re.sub(r'\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)', _protect, current_text)
         # Protect URLs & DOIs
         current_text = re.sub(r'https?://[^\s]+|10\.\d{4,9}/[-._;()/:A-Za-z0-9]+', _protect, current_text)
-        # Protect English standards (CONSORT 2010), numeric units (12.5 uM), and equations (p = 0.05)
+        # Protect English standards (CONSORT 2010), Latin author-year citations (Bray et al., 2024), numeric units, and equations
         current_text = re.sub(r'\b(?:CONSORT|PRISMA|STROBE|QUADAS|ARRIVE|SYRCLE|SPIRIT|STARD|GRADE)\s*[-–]?\s*\d{0,4}\b', _protect, current_text, flags=re.IGNORECASE)
+        current_text = re.sub(r'\b[A-Z][A-Za-z\-]+(?:\s+et\s+al\.?)?,?\s*\(?(?:19|20)\d{2}\)?', _protect, current_text)
         current_text = re.sub(r'\b\d+(?:\.\d+)?\s*(?:uM|µM|nM|mM|mg/kg|mg/ml|μg/mL|ng/mL|%|Gy|Hz)\b', _protect, current_text, flags=re.IGNORECASE)
         current_text = re.sub(r'\b[pznr]\s*[=<>≤≥]\s*\d+(?:\.\d+)?', _protect, current_text, flags=re.IGNORECASE)
         # Protect Citation brackets e.g. [1], [2, 3], [1-4]
@@ -242,6 +243,8 @@ _STANDARD_SEC11_ACRONYMS = {
     "OR", "HR", "RR", "CI", "SD", "IQR", "SUS", "SANRA", "JBI", "PRISMA", "CONSORT",
     "STROBE", "QUADAS", "NOS", "GRADE", "OSF", "IRB", "HIV", "HBV", "HCV", "COVID",
     "RSV", "LNP", "UTR", "SCCS", "VAERS", "VSD", "MHRA", "AE", "SAE", "VE", "PE",
+    "OOP", "CHE", "HIS", "MTT", "DMSO", "PBS", "FBS", "ATCC", "STR", "SPSS",
+    "ROC", "BSL", "IRCT", "ARRIVE", "STARD", "DEFF", "EPV", "PMID", "DOI", "MESH", "MeSH",
 }
 
 

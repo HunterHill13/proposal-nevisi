@@ -1,145 +1,98 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "AuditReportSchema",
-  "description": "Canonical Two-Tier Cognitive Study Section + Isolated Citation/Auditor Verification Report (AUDIT_REPORT.json).",
+  "description": "Canonical Schema v2.0 for DETERMINISTIC_GATE_REPORT.json, REVISION_PATCH_PLAN.json, and AUDIT_REPORT.json.",
   "type": "object",
   "required": [
-    "audit_mode",
-    "stage_a_sro_summary",
-    "stage_b_citation_verifier",
-    "stage_b_final_auditor",
-    "hard_constraints",
-    "final_verdict",
-    "can_deliver_gate_2"
+    "weighted_score",
+    "blocker_count",
+    "approved",
+    "stop_reason",
+    "sections_to_patch",
+    "defects"
   ],
   "properties": {
+    "schema_version": {
+      "type": "string"
+    },
     "engine_version": {
       "type": "string"
     },
-    "audit_mode": {
-      "type": "string",
-      "enum": [
-        "TRUE_COGNITIVE_TWO_TIER",
-        "PROGRAMMATIC_PRECHECK_ONLY"
-      ]
+    "llm_tokens_used": {
+      "type": "integer",
+      "minimum": 0
     },
-    "stage_a_sro_summary": {
-      "type": "object",
-      "required": [
-        "overall_score",
-        "verdict"
-      ],
-      "properties": {
-        "overall_score": {
-          "type": "number",
-          "minimum": 1.0,
-          "maximum": 9.0
-        },
-        "verdict": {
-          "type": "string",
-          "enum": [
-            "APPROVED_FUNDABLE",
-            "REVISION_REQUIRED",
-            "REJECTED_UNFUNDABLE",
-            "ESCALATED_UNRESOLVED"
-          ]
-        },
-        "reviewer_scores": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "number",
-            "minimum": 1.0,
-            "maximum": 9.0
-          }
-        },
-        "round_number": {
-          "type": "integer",
-          "minimum": 1
-        }
-      },
-      "additionalProperties": true
+    "current_round": {
+      "type": "integer",
+      "minimum": 1
     },
-    "stage_b_citation_verifier": {
-      "type": "object",
-      "required": [
-        "verdict"
-      ],
-      "properties": {
-        "verdict": {
-          "type": "string",
-          "enum": [
-            "PASS",
-            "FAIL",
-            "NOT_RUN"
-          ]
-        },
-        "verified_claims_count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "flagged_claims_count": {
-          "type": "integer",
-          "minimum": 0
-        }
-      },
-      "additionalProperties": true
+    "max_revision_rounds": {
+      "type": "integer",
+      "minimum": 1
     },
-    "stage_b_final_auditor": {
-      "type": "object",
-      "required": [
-        "verdict"
-      ],
-      "properties": {
-        "verdict": {
-          "type": "string",
-          "enum": [
-            "PASS",
-            "FAIL",
-            "NOT_RUN"
-          ]
-        },
-        "issues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "additionalProperties": true
+    "weighted_score": {
+      "type": ["number", "null"],
+      "minimum": 1.0,
+      "maximum": 9.0
     },
-    "hard_constraints": {
-      "type": "object",
-      "required": [
-        "HARD-01",
-        "HARD-02",
-        "HARD-03",
-        "HARD-04",
-        "HARD-05",
-        "HARD-06",
-        "HARD-07"
-      ],
-      "properties": {
-        "HARD-01": { "type": "boolean" },
-        "HARD-02": { "type": "boolean" },
-        "HARD-03": { "type": "boolean" },
-        "HARD-04": { "type": "boolean" },
-        "HARD-05": { "type": "boolean" },
-        "HARD-06": { "type": "boolean" },
-        "HARD-07": { "type": "boolean" }
-      },
-      "additionalProperties": false
+    "blocker_count": {
+      "type": "integer",
+      "minimum": 0
     },
-    "final_verdict": {
+    "approved": {
+      "type": "boolean"
+    },
+    "stop_reason": {
       "type": "string",
       "enum": [
         "APPROVED_FUNDABLE",
         "REVISION_REQUIRED",
+        "MAX_REVISION_ROUNDS_REACHED",
+        "CRITICS_PENDING_OR_MISSING",
+        "DETERMINISTIC_GATE_PASSED_PENDING_CRITICS",
+        "DETERMINISTIC_GATE_FAILED",
         "REJECTED_UNFUNDABLE",
         "ESCALATED_UNRESOLVED"
       ]
     },
-    "can_deliver_gate_2": {
-      "type": "boolean"
+    "sections_to_patch": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 28
+      }
+    },
+    "defects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sec", "sev", "code", "quote", "issue", "fix"],
+        "properties": {
+          "sec": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 28
+          },
+          "sev": {
+            "type": "string",
+            "enum": ["Blocker", "Major", "Minor"]
+          },
+          "code": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "issue": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
     }
   },
   "additionalProperties": true

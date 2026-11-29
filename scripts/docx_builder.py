@@ -654,6 +654,7 @@ def render_official_cover_page(
     t_box = doc.add_table(rows=1, cols=1)
     t_box.alignment = WD_TABLE_ALIGNMENT.CENTER
     t_box._tbl.tblPr.append(parse_xml(f'<w:bidiVisual {nsdecls("w")}/>'))
+    t_box.rows[0]._tr.get_or_add_trPr().append(parse_xml(f'<w:cantSplit {nsdecls("w")}/>'))
     cell_t = t_box.cell(0, 0)
     cell_t.width = Inches(6.8)
     set_cell_shading(cell_t, "F8FAFC")
@@ -694,6 +695,9 @@ def render_official_cover_page(
     t_meta = doc.add_table(rows=len(meta_rows) + 1, cols=2)
     t_meta.alignment = WD_TABLE_ALIGNMENT.CENTER
     t_meta._tbl.tblPr.append(parse_xml(f'<w:bidiVisual {nsdecls("w")}/>'))
+    t_meta.rows[0]._tr.get_or_add_trPr().append(parse_xml(f'<w:tblHeader {nsdecls("w")}/>'))
+    for _mr in t_meta.rows:
+        _mr._tr.get_or_add_trPr().append(parse_xml(f'<w:cantSplit {nsdecls("w")}/>'))
 
     col_w_meta = [Inches(2.4), Inches(4.4)]
     for c_i, h_text in enumerate(meta_headers):
@@ -828,7 +832,7 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
                 math_block_lines.append(stripped)
             continue
 
-        if (stripped.startswith('$$') and not stripped.endswith('$$')) or (stripped.startswith(r'\[') and not stripped.endswith(r'\]')):
+        if stripped in ("$$", r"\[") or (stripped.startswith('$$') and not stripped.endswith('$$')) or (stripped.startswith(r'\[') and not stripped.endswith(r'\]')):
             if in_callout and callout_lines:
                 add_callout_box(doc, "\n".join(callout_lines))
                 callout_lines = []
@@ -839,7 +843,7 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
                 in_table = False
             in_math_block = True
             math_block_end = "$$" if stripped.startswith('$$') else r"\]"
-            first_part = stripped[2:].strip()
+            first_part = "" if stripped in ("$$", r"\[") else stripped[2:].strip()
             math_block_lines = [first_part] if first_part else []
             continue
 
@@ -1068,12 +1072,21 @@ class DocxBuilder:
                 tbl_xml = tbl._tbl.xml
                 omml_elements_count += tbl_xml.count("<m:oMath")
                 if len(tbl.rows) > 0:
-                    row0_xml = tbl.rows[0]._tr.xml
-                    if "<w:tblHeader" not in row0_xml:
-                        all_tables_have_tblHeader = False
+                    # Multi-row data tables require <w:tblHeader/>; 1x1 cover/callout boxes do not
+                    if len(tbl.rows) > 1:
+                        row0_xml = tbl.rows[0]._tr.xml
+                        if "<w:tblHeader" not in row0_xml:
+                            all_tables_have_tblHeader = False
                     for r in tbl.rows:
                         if "<w:cantSplit" not in r._tr.xml:
                             all_rows_have_cantSplit = False
+                        for cell in r.cells:
+                            for cp in cell.paragraphs:
+                                cp_text = cp.text.strip()
+                                for lm in latex_leak_re.findall(cp_text):
+                                    leaked_latex_tokens.append(lm)
+                                if md_leak_re.search(cp_text):
+                                    leaked_markdown_tokens.append(cp_text[:60])
         else:
             all_tables_have_tblHeader = False
             all_rows_have_cantSplit = False
@@ -1088,7 +1101,10 @@ class DocxBuilder:
                 pass
 
         first_page_header_suppressed = all(bool(s.different_first_page_header_footer) for s in doc.sections) if doc.sections else False
-        cover_page_present = any("پروپوزال طرح پژوهشی" in p.text or "عنوان فارسی" in p.text for p in doc.paragraphs[:15]) or (tables_count > 0)
+        cover_page_present = any(
+            any(sig in p.text for sig in ("پروپوزال طرح پژوهشی", "پیشنهاد طرح پژوهشی", "عنوان فارسی", "مشخصات و متادیتای ساختاری طرح"))
+            for p in doc.paragraphs[:15]
+        )
 
         cover_metadata_summary: Dict[str, str] = {}
         cover_truncated_fields: List[str] = []
@@ -1134,7 +1150,7 @@ class DocxBuilder:
         is_strictly_ordered = (h1_numbers == sorted(h1_numbers)) if h1_numbers else False
 
         hard_05_pass = (len(leaked_latex_tokens) == 0) and (omml_elements_count > 0 if source_has_math else True)
-        hard_07_pass = bool(has_bidi and has_expected_font and justified_soft_breaks_count == 0 and first_page_header_suppressed)
+        hard_07_pass = bool(has_bidi and has_expected_font and justified_soft_breaks_count == 0 and first_page_header_suppressed and len(leaked_markdown_tokens) == 0)
         is_valid = bool(sections_present and subsecs_present and has_bidi and has_expected_font and tables_count >= 1 and not has_duplicate_h1 and is_strictly_ordered and hard_05_pass)
 
         status = "INSPECTION_PASSED"

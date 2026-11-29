@@ -420,6 +420,88 @@ class ScientificSearchAdapter:
     # 1. DATABASE-SPECIFIC ADAPTERS
     # =========================================================================
 
+    def count_pubmed_hits(self, query: str, mode: str = "online") -> Dict[str, Any]:
+        """Executes a zero-abstract-overhead NCBI esearch count query."""
+        from datetime import datetime, timezone
+        ts = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        if mode == "offline":
+            return {
+                "database": "PubMed",
+                "query": query,
+                "hit_count": None,
+                "status": "OFFLINE_UNVERIFIED",
+                "utc_timestamp": ts,
+            }
+        self._rate_limit("pubmed")
+        search_params = {
+            "db": "pubmed",
+            "term": query,
+            "retmode": "json",
+            "rettype": "count",
+        }
+        if self.ncbi_api_key:
+            search_params["api_key"] = self.ncbi_api_key
+        search_url = f"{self.API_ENDPOINTS['PubMed_search']}?{urllib.parse.urlencode(search_params)}"
+        data = self._http_get_json(search_url)
+        if "_error" in data:
+            return {
+                "database": "PubMed",
+                "query": query,
+                "hit_count": None,
+                "status": "ERROR",
+                "error": data.get("details"),
+                "utc_timestamp": ts,
+            }
+        es_res = data.get("esearchresult", {})
+        return {
+            "database": "PubMed",
+            "query": query,
+            "hit_count": int(es_res.get("count", 0)),
+            "query_translation": es_res.get("querytranslation", ""),
+            "status": "EXECUTED",
+            "utc_timestamp": ts,
+        }
+
+    def count_europe_pmc_hits(self, query: str, mode: str = "online") -> Dict[str, Any]:
+        """Executes a lightweight Europe PMC hitCount query (pageSize=1, idlist)."""
+        from datetime import datetime, timezone
+        ts = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        if mode == "offline":
+            return {
+                "database": "Europe PMC",
+                "query": query,
+                "hit_count": None,
+                "status": "OFFLINE_UNVERIFIED",
+                "utc_timestamp": ts,
+            }
+        from mesh_query_expander import MeSHQueryExpander
+        epmc_q = MeSHQueryExpander.to_europe_pmc_query(query)
+        self._rate_limit("europe_pmc")
+        params = {
+            "query": epmc_q,
+            "format": "json",
+            "pageSize": "1",
+            "resultType": "idlist",
+        }
+        url = f"{self.API_ENDPOINTS['Europe_PMC']}?{urllib.parse.urlencode(params)}"
+        data = self._http_get_json(url)
+        if "_error" in data:
+            return {
+                "database": "Europe PMC",
+                "query": epmc_q,
+                "hit_count": None,
+                "status": "ERROR",
+                "error": data.get("details"),
+                "utc_timestamp": ts,
+            }
+        return {
+            "database": "Europe PMC",
+            "query": epmc_q,
+            "hit_count": int(data.get("hitCount", 0)),
+            "status": "EXECUTED",
+            "utc_timestamp": ts,
+        }
+
     def query_pubmed(self, query: str, max_results: int = 50, mode: str = "offline", sort_by: str = "relevance") -> Dict[str, Any]:
         """Queries NCBI PubMed using E-utilities (esearch + esummary + efetch for real abstracts)."""
         if mode != "online":
@@ -2340,6 +2422,23 @@ class LiveReferenceVerificationGate:
         pmid = str(ref.get("pmid") or "").strip()
         doi = str(ref.get("doi") or "").strip().lower().replace("https://doi.org/", "").replace("http://doi.org/", "")
         asserted_title = str(ref.get("title") or "").strip()
+
+        # Mandatory Retraction Filter
+        pub_types = str(ref.get("publication_type") or ref.get("pub_type") or "").lower()
+        if (
+            asserted_title.lower().startswith("retracted:")
+            or ref.get("is_retracted") is True
+            or "retracted publication" in pub_types
+        ):
+            return {
+                "is_verified": False,
+                "status": "REJECTED_RETRACTED_PUBLICATION",
+                "verified_title": asserted_title,
+                "verified_pmid": pmid,
+                "verified_doi": doi,
+                "is_retracted": True,
+                "reason": "Retracted publication is strictly blocked from citation.",
+            }
 
         cache_key = f"pmid:{pmid}" if pmid else (f"doi:{doi}" if doi else f"title:{asserted_title.lower()}")
 

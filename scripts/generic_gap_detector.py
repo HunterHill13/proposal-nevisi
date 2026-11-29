@@ -60,12 +60,19 @@ class GenericGapDetector:
         if len(system_studies) < 3:
             gap_cat = "POPULATION_GAP" if "clinical" in str(target_model.get("population_or_model", {}).get("model_type", "")).lower() or "human" in str(target_model.get("population_or_model", {}).get("model_type", "")).lower() else "MODEL_GAP"
             gap_cat_fa = "شکاف جامعه هدف بالینی" if gap_cat == "POPULATION_GAP" else "شکاف مدل آزمایشگاهی هدف"
+            _fw = str(target_model.get("framework", "")).upper()
+            _is_in_vitro_fw = any(k in _fw for k in ("IN_VITRO", "CELLULAR"))
+            _res_text = (
+                "اجرای اعتبارسنجی تجربی نظام‌مند و مستقیم بر روی رده سلولی هدف با کنترل‌های استاندارد."
+                if _is_in_vitro_fw
+                else "اجرای بررسی نظام‌مند و ارزیابی هدفمند بر روی جامعه، مدل یا پیکره شواهد هدف مطابق استانداردهای روش‌شناختی."
+            )
             identified_gaps.append({
                 "gap_category": gap_cat,
                 "gap_category_fa": gap_cat_fa,
                 "definition": UNIVERSAL_GAP_TAXONOMY.get(gap_cat, UNIVERSAL_GAP_TAXONOMY["MODEL_GAP"]),
                 "evidence_trail": f"تنها {len(system_studies)} مطالعه پیشین به طور مستقیم سیستم مدل هدف ({raw_target_system or 'مدل هدف'}) را مورد ارزیابی قرار داده‌اند.",
-                "proposed_resolution": "اجرای اعتبارسنجی تجربی نظام‌مند و مستقیم بر روی رده سلولی یا جمعیت هدف با کنترل‌های استاندارد."
+                "proposed_resolution": _res_text
             })
 
         # 2. Combination Gap: Check if multi-agent combinations exist

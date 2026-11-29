@@ -33,6 +33,7 @@ FILE_ROUTING_MAP: Dict[str, List[str]] = {
     "proposal": [
         "proposal.docx",
         "proposal.md",
+        "proposal_sections.json",
         "DOCUMENT_STYLE_GUIDE.md"
     ],
     "references": [
@@ -45,6 +46,8 @@ FILE_ROUTING_MAP: Dict[str, List[str]] = {
         "EndNote_Citations.enw"
     ],
     "evidence": [
+        "EVIDENCE_CARDS.json",
+        "BIOSTATS_REPORT.json",
         "STUDY_EVIDENCE_RECORD.json",
         "EVIDENCE_LEDGER.json",
         "EVIDENCE_MATRIX.csv",
@@ -83,6 +86,9 @@ FILE_ROUTING_MAP: Dict[str, List[str]] = {
         "STUDY_COMPARABILITY_MATRIX.json"
     ],
     "policies": [
+        "DETERMINISTIC_GATE_REPORT.json",
+        "REVISION_PATCH_PLAN.json",
+        "RUN_TOKEN_REPORT.json",
         "FINAL_ARCHITECTURE.md",
         "GENERALIZATION_AUDIT.md",
         "SEARCH_POLICY.md",

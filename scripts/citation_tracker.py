@@ -251,8 +251,18 @@ class CitationTracker:
                 warnings.append(f"MODEL_MISMATCH: مدل سلولی/حیوانی مورد ادعا ({target_model}) با مدل بررسی‌شده در منبع {citation_id} مطابقت ندارد.")
 
         ep_match = True
+        mismatch_reason = None
         if target_endpoint:
-            ep_match = any(w in ref_text for w in [target_endpoint.lower(), "viability", "apoptosis", "death", "inhibit"])
+            ep_pattern = r"\b" + re.escape(target_endpoint.strip().lower()) + r"\b"
+            findings_text = " ".join(
+                str(f.get("metric", "")) + " " + str(f.get("verbatim_quote", ""))
+                for f in (ref_data.get("verified_quantitative_findings") or [])
+                if isinstance(f, dict)
+            ).lower()
+            ep_match = bool(re.search(ep_pattern, ref_text) or re.search(ep_pattern, findings_text))
+            if not ep_match:
+                mismatch_reason = f"Target endpoint '{target_endpoint}' not found in source evidence"
+                warnings.append(f"ENDPOINT_MISMATCH: {mismatch_reason}")
 
         if cmp_match and mod_match:
             tier = "DIRECT_SUPPORT"
@@ -299,6 +309,8 @@ class CitationTracker:
 
         # Find all brackets containing numbers or citation keys
         citation_matches = list(re.finditer(r'\[([A-Za-z0-9_,\s-]+)\]', raw_text))
+        _math_prefix_re = re.compile(r'(?:بازه|در\s+بازه|∈|\bin\b|\bE\s*=|\bE\s*∈|interval|range|[∈=])\s*$', re.IGNORECASE)
+        _non_cit_tag_re = re.compile(r'^(?:MeSH(?:\s+Terms)?|tiab|pt|tw|Title/Abstract|All\s+Fields|NOTE|TIP|IMPORTANT|WARNING|CAUTION)$', re.IGNORECASE)
 
         cited_keys_in_order = []
         seen_keys = set()
@@ -306,6 +318,11 @@ class CitationTracker:
 
         for m in citation_matches:
             inner = m.group(1).strip()
+            if _non_cit_tag_re.match(inner):
+                continue
+            prefix = raw_text[max(0, m.start() - 24):m.start()]
+            if _math_prefix_re.search(prefix) and re.match(r'^[\d,\s\-–]+$', inner):
+                continue
             # Split multiple keys [1, 2, 3] or [Smith2020, Jones2021]
             tokens = [t.strip() for t in inner.split(',') if t.strip()]
             for token in tokens:
@@ -522,7 +539,11 @@ def check_vancouver_monotonic_order(raw_text: str) -> Dict[str, Any]:
     seen_order: List[int] = []
     violations: List[Dict[str, Any]] = []
 
+    _math_prefix_re = re.compile(r'(?:بازه|در\s+بازه|∈|\bin\b|\bE\s*=|\bE\s*∈|interval|range|[∈=])\s*$', re.IGNORECASE)
     for match in re.finditer(r'\[([0-9۰-۹,\s\-–]+)\]', body):
+        prefix = body[max(0, match.start() - 24):match.start()]
+        if _math_prefix_re.search(prefix):
+            continue
         raw_inner = match.group(1).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
         nums: List[int] = []
         for part in raw_inner.split(","):
@@ -648,7 +669,11 @@ def detect_uncited_factual_claims(proposal_text: str) -> Dict[str, Any]:
         sec_txt = sections.get(sec_num, "")
         if not sec_txt:
             continue
-        for sent in re.split(r'[.؟!\n]+', sec_txt):
+        for sent in re.split(
+            r'(?:\n+|[؟!]+|(?<!\d)(?<!\bet al)(?<!\bvs)(?<!\bFig)(?<!\bDr)\.(?!\d))',
+            sec_txt,
+            flags=re.IGNORECASE,
+        ):
             s_clean = sent.strip()
             if len(s_clean) < 25 or s_clean.startswith("#") or s_clean.startswith("|"):
                 continue

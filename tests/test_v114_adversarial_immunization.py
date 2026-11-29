@@ -285,8 +285,7 @@ class TestV114AdversarialImmunization(unittest.TestCase):
 
         md_proposal = ProposalGenerator.assemble_pajooheshyar_28(data)
         self.assertIn("۲,۴۸۰,۳۰۱", md_proposal)
-        self.assertIn("E = 30 - 2 - 9 = 19", md_proposal)
-        self.assertIn("G*Power", md_proposal)
+        self.assertIn("SAMPLE_SIZE_REQUIRES_INPUT", md_proposal)
         self.assertIn("استاروسپورین", md_proposal)
         self.assertIn("فاز اول", md_proposal)
         self.assertIn("پروکاسپاز-۳", md_proposal)
@@ -408,8 +407,8 @@ class TestV114AdversarialImmunization(unittest.TestCase):
         self.assertNotIn("p53-null", secs[15])
         self.assertNotIn("F-12K", secs[15])
 
-        # 5. Section 22 has exact G*Power noncentrality lambda = 10.1 and passes MockGrantReviewPanel
-        self.assertIn("10.1", secs[22])
+        # 5. Section 22 uses Mead's Resource Equation without fabricated numbers
+        self.assertIn("SAMPLE_SIZE_REQUIRES_INPUT", secs[22])
         panel_res = MockGrantReviewPanel.conduct_panel_review(md)
         self.assertEqual(panel_res.critical_flaws_count, 0)
         self.assertTrue(panel_res.can_proceed)

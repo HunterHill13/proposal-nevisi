@@ -20,6 +20,15 @@ import re
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass, field
 
+from verify_biostatistics import (
+    SampleSizeCalculator,
+    compute_mead_error_df,
+    compute_anova_power_and_n,
+    compute_buderer_sample_size,
+    compute_health_systems_sample_size,
+    resolve_cell_line_medium,
+)
+
 
 @dataclass
 class CohesiveProtocolResult:
@@ -61,6 +70,7 @@ class MethodologyResearchSubagent:
 
         _MAP = {
             "scoping_review": "SCOPING_REVIEW_AND_EVIDENCE_SYNTHESIS",
+            "narrative_review": "NARRATIVE_REVIEW_SANRA",
             "usability": "USABILITY_AND_DIGITAL_HEALTH",
             "health_systems": "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
             "diagnostic": "DIAGNOSTIC_ACCURACY_AND_BIOMARKER",
@@ -136,19 +146,43 @@ class MethodologyResearchSubagent:
                 "outlier_handling": "شناسایی و تصحیح داده‌های پرت هزینه‌ای با روش فاصله‌ای چارکی و سانسور آماری (Winsorization / Trimming)",
                 "missing_data": "جایگزینی مقادیر گمشده با روش جایگزینی چندگانه (Multiple Imputation by Chained Equations: MICE)"
             }
+            stat_ctx = (context or {}).get("statistical_parameters", {}) if isinstance(context, dict) else {}
+            hs_res = compute_health_systems_sample_size(
+                prevalence=stat_ctx.get("prevalence", stat_ctx.get("p")),
+                precision_d=stat_ctx.get("precision_d", stat_ctx.get("d")),
+                deff=float(stat_ctx.get("deff", 1.5)),
+                population_size=stat_ctx.get("population_size"),
+                num_predictors=stat_ctx.get("num_predictors"),
+                event_rate=stat_ctx.get("event_rate"),
+                dropout=float(stat_ctx.get("dropout", 0.0)),
+            )
+            if hs_res["status"] == "COMPUTED":
+                n_final_hs = hs_res["final_n"]
+                derivation_hs = (
+                    f"بخش الف (دقت برآورد نسبت/شیوع): بر اساس فرمول کوکران با لحاظ اثر طرح ($DEFF = {hs_res['deff']}$)، "
+                    f"حجم نمونه پایه $n_{{cochran}} = {hs_res['n_cochran_final']}$ به دست آمد. "
+                    + (
+                        f"بخش ب (مدل‌سازی چندمتغیره رگرسیون لجستیک با معیار EPV): حداقل نمونه مورد نیاز $n_{{multivariable}} = {hs_res['n_multivariable']}$ محاسبه گردید. "
+                        if hs_res.get("n_multivariable") is not None
+                        else "مدل‌سازی رگرسیون لجستیک چندمتغیره نیازمند تعیین جداگانه تعداد متغیرهای پیش‌بین و نرخ رویداد (EPV) است. "
+                    )
+                    + f"بر این اساس حجم نمونه نهایی برابر با $N_{{final}} = {n_final_hs}$ خانوار/بیمار تثبیت می‌شود."
+                )
+                n_hs_label = f"$n = {n_final_hs}$"
+            else:
+                derivation_hs = (
+                    "وضعیت محاسبه حجم نمونه: `SAMPLE_SIZE_REQUIRES_INPUT` — تعیین حجم نمونه مستلزم ثبت شیوع مورد انتظار ($p$)، "
+                    "دقت برآورد ($d$) و برای مدل‌های رگرسیون لجستیک چندمتغیره مستلزم تعداد پیش‌بین‌ها و نرخ رویداد (EPV) از گیت اول است."
+                )
+                n_hs_label = "`SAMPLE_SIZE_REQUIRES_INPUT`"
+
             sample_size_biostatistics = {
                 "replicate_structure": "نمونه‌گیری از خانوارهای مستقل در سطح جامعه و مراکز درمانی در قالب خوشه‌های مستقل با پرهیز از هم‌پوشانی",
                 "experimental_unit": "خانوار یا بیمار ثبت‌شده به عنوان ۱ واحد تجربی و آماری مستقل در تحلیل مدلسازی",
-                "sample_size_formula_name": "فرمول کوکران برای برآورد نسبت با احتساب اثر طرح خوشه‌ای (Cochran's Formula with Design Effect)",
-                "cochran_equation": r"$$n = \frac{Z_{1-\alpha/2}^2 \cdot p(1-p)}{d^2} \times DEFF$$",
-                "derivation": (
-                    "در این رابطه $Z_{1-\\alpha/2} = 1.96$ معادل سطح اطمینان ۹۵٪، $p = 0.50$ به عنوان محافظه‌کارانه‌ترین نسبت جهت حصول بیشینه واریانس و بزرگ‌ترین حجم نمونه ایمن، "
-                    "و $d = 0.05$ دقت مطلوب برآورد (خطای مجاز ۵٪) است. "
-                    "بر این اساس حجم نمونه پایه $n_{base} = \\frac{1.96^2 \\times 0.50 \\times (1 - 0.50)}{0.05^2} = 384.16 \\approx 385$ خانوار/بیمار حاصل می‌گردد. "
-                    "با در نظر گرفتن ضریب اثر طرح خوشه‌ای ($DEFF = 1.5$) ناشی از نمونه‌گیری خوشه‌ای چندمرحله‌ای، حجم نمونه به $n_{cluster} = 385 \\times 1.5 = 577.5 \\approx 578$ نفر افزایش می‌یابد. "
-                    "نهایتاً با لحاظ ۱۰٪ احتمال عدم پاسخ یا پرسشنامه‌های مخدوش، حجم نمونه نهایی به صورت زیر تثبیت می‌گردد:\n\n"
-                    r"$$n_{final} = \frac{n_{cluster}}{1 - 0.10} = \frac{578}{0.90} \approx 642 \text{ خانوار/بیمار}$$"
-                ),
+                "sample_size_formula_name": "فرمول کوکران (دقت برآورد) و معیار EPV برای رگرسیون چندمتغیره",
+                "cochran_equation": r"$$n_0 = \frac{Z_{1-\alpha/2}^2 \cdot p(1-p)}{d^2}, \quad N_{final} = \max(n_{cochran}, n_{EPV})$$",
+                "derivation": derivation_hs,
+                "computed_result": hs_res,
                 "statistical_test": "آمار توصیفی جامع، آزمون‌های ناپارامتری (من-ویتنی و کروسکال-والیس)، مدل‌های رگرسیون لجستیک چندمتغیره (Multivariable Logistic Regression) جهت تعیین نسبت شانس تعدیل‌شده (AOR)، و شاخص و منحنی تمرکز کاکوانی (Kakwani Concentration Index) در نرم‌افزارهای Stata v17 یا R v4.3"
             }
             combination_index_rules = {
@@ -212,10 +246,9 @@ class MethodologyResearchSubagent:
                     "- مهار داده‌های پرت و مخدوش با روش‌های استاندارد سانسور آماری (Winsorization)."
                 ),
                 22: (
-                    "تعیین حجم نمونه بر مبنای استاندارد بین‌المللی فرمول کوکران برای متغیرهای کیفی-نسبتی با لحاظ ضریب اثر طرح خوشه‌ای (DEFF) صورت پذیرفته است:\n\n"
+                    "تعیین حجم نمونه بر مبنای تفکیک محاسبه دقت برآورد (فرمول کوکران با اصلاح FPC و DEFF) و کفایت مدل‌سازی چندمتغیره (معیار EPV) صورت پذیرفته است:\n\n"
                     f"{sample_size_biostatistics['cochran_equation']}\n\n"
-                    f"{sample_size_biostatistics['derivation']}\n\n"
-                    "این حجم نمونه تضمین‌کننده توان آماری بالای ۸۵ درصد برای برازش مدل‌های رگرسیون لجستیک چندمتغیره و شناسایی عوامل خطر اقتصادی می‌باشد."
+                    f"{sample_size_biostatistics['derivation']}"
                 ),
                 23: (
                     "- گزارش شاخص‌های آمار توصیفی (فراوانی، درصد، میانگین، انحراف معیار و صدک‌های هزینه‌ای).\n"
@@ -244,7 +277,7 @@ class MethodologyResearchSubagent:
                 27: (
                     "### پروتکل گام‌به‌گام اجرایی طرح پژوهشی (Step-by-Step Cohesive Protocol)\n\n"
                     "**گام ۱: بومی‌سازی و اعتبارسنجی ابزار سنجش:** ترجمه و بومی‌سازی پرسشنامه استاندارد سلامت جهانی (WHO WHS) و ماژول هزینه‌ای NHA؛ تعیین روایی صوری و محتوایی کمی (CVI > 0.80, CVR > 0.78) و پایایی در مطالعه پایلوت روی ۳۰ خانوار با آلفای کرونباخ (> ۰.۸۰).\n\n"
-                    "**گام ۲: نمونه‌گیری تصادفی خوشه‌ای چندمرحله‌ای:** انتخاب مراکز تشخیصی و بیمارستان‌های منتخب به عنوان خوشه‌ها، طبقه‌بندی بر اساس نوع مرکز (دولتی/خصوصی/خیریه) و انتخاب تصادفی بیماران و خانوارها تا سقف حجم نمونه مصوب ($n = 642$).\n\n"
+                    f"**گام ۲: نمونه‌گیری تصادفی خوشه‌ای چندمرحله‌ای:** انتخاب مراکز تشخیصی و بیمارستان‌های منتخب به عنوان خوشه‌ها، طبقه‌بندی بر اساس نوع مرکز (دولتی/خصوصی/خیریه) و انتخاب تصادفی بیماران و خانوارها تا سقف حجم نمونه مصوب ({n_hs_label}).\n\n"
                     "**گام ۳: مصاحبه ساختارمند و گردآوری داده‌ها:** اجرای مصاحبه‌های چهره‌به‌چهره با بیماران یا سرپرست خانوار پس از اخذ رضایت‌آگاهانه کتبی، و استخراج دقیق مولفه‌های هزینه‌ای (مستقیم درمانی، مستقیم غیردرمانی و غیرمستقیم).\n\n"
                     "**گام ۴: اعتبارسنجی متقابل با پرونده‌های بالینی و مالی:** استعلام صورتحساب‌های الکترونیک از سامانه اطلاعات بیمارستانی (HIS) و تطبیق مقادیر پرداختی از جیب (OOP) گزارش‌شده با اسناد واقعی به منظور حذف سوگیری یادآوری.\n\n"
                     "**گام ۵: ممیزی و پاکسازی داده‌ها (Data Cleaning):** ورود دوگانه داده‌ها، اجرای آزمون‌های منطقی بازه‌ای و پاکسازی مقادیر گمشده و پرت با روش‌های استاندارد MICE و Winsorization.\n\n"
@@ -284,15 +317,26 @@ class MethodologyResearchSubagent:
                 "missing_data": "تحلیل الگوی داده‌های گمشده و استفاده از روش Multiple Imputation",
                 "confounding_adjustment": "کنترل مخدوش‌کننده‌ها از طریق رگرسیون چندمتغیره و نمره تمایل (Propensity Score)"
             }
+            ctx_dict = context if isinstance(context, dict) else {}
+            stat_ctx = ctx_dict.get("statistical_parameters", {})
+            epi_calc = SampleSizeCalculator.compute("epidemiological", stat_ctx)
+            if epi_calc.total_n is not None:
+                epi_n_label = f"$n = {epi_calc.total_n}$"
+                epi_derivation = epi_calc.persian_justification
+            else:
+                epi_n_label = "حجم نمونه مصوب (نیازمند ثبت شیوع مورد انتظار و دقت برآورد)"
+                epi_derivation = (
+                    "تعیین حجم نمونه دقیق مستلزم ثبت پارامترهای شیوع مورد انتظار ($P$) و دقت برآورد ($d$) "
+                    "در مشخصات طرح (`PROPOSAL_SPEC.json`) و محاسبه از طریق موتور بیواستاتیک است."
+                )
+
             sample_size_biostatistics = {
                 "replicate_structure": "واحدهای مستقل مشاهده‌ای انسانی با ثبت متغیرهای دموگرافیک و بالینی",
                 "experimental_unit": "هر شرکت‌کننده در مطالعه به عنوان یک واحد آماری مستقل",
                 "sample_size_formula_name": "فرمول کوکران جهت برآورد شیوع در مطالعات مشاهده‌ای",
-                "cochran_equation": r"$$n = \frac{Z_{1-\alpha/2}^2 \cdot P(1-P)}{d^2}$$",
-                "derivation": (
-                    "در این رابطه $Z = 1.96$ معادل اطمینان ۹۵٪، $P = 0.50$ برای حصول بیشترین حجم نمونه و $d = 0.05$ دقت برآورد است. "
-                    "حجم پایه ۳۸۵ نفر محاسبه شده و با احتساب ۱۰٪ ریزش، تعداد نهایی به ۴۲۸ شرکت‌کننده تعدیل می‌گردد."
-                ),
+                "cochran_equation": epi_calc.latex_equation or r"$$n = \frac{Z_{1-\alpha/2}^2 \cdot P(1-P)}{d^2}$$",
+                "derivation": epi_derivation,
+                "computed_n": epi_calc.total_n,
                 "statistical_test": "رگرسیون لجستیک چندمتغیره جهت برآورد نسبت شانس تعدیل‌شده (AOR) به همراه فواصل اطمینان ۹۵٪ در SPSS/R"
             }
             combination_index_rules = {
@@ -380,7 +424,7 @@ class MethodologyResearchSubagent:
                 27: (
                     "### پروتکل گام‌به‌گام اجرایی طرح پژوهشی (Step-by-Step Cohesive Protocol)\n\n"
                     "**گام ۱: تدوین و اعتبارسنجی ابزار:** آماده‌سازی چک‌لیست استخراج داده منطبق با STROBE و سنجش روایی و پایایی (کاپا > ۰.۸۵).\n\n"
-                    "**گام ۲: نمونه‌گیری:** اخذ کد اخلاق و اجرای نمونه‌گیری تصادفی از جامعه هدف بر اساس حجم نمونه مصوب ($n = 428$).\n\n"
+                    f"**گام ۲: نمونه‌گیری:** اخذ کد اخلاق و اجرای نمونه‌گیری تصادفی از جامعه هدف بر اساس حجم نمونه مصوب ({epi_n_label}).\n\n"
                     "**گام ۳: جمع‌آوری داده‌ها:** تکمیل چک‌لیست‌ها از طریق مصاحبه و بررسی پرونده‌های بالینی با حفظ محرمانگی.\n\n"
                     "**گام ۴: کنترل کیفیت و پاکسازی:** بازبینی ممیزی ورود داده‌ها، بررسی مقادیر گم‌شده و پرت.\n\n"
                     "**گام ۵: تحلیل آماری:** برازش مدل‌های رگرسیون چندمتغیره و استخراج نسبت شانس تعدیل‌شده و عوامل پیش‌بینی‌کننده."
@@ -419,15 +463,32 @@ class MethodologyResearchSubagent:
                 "data_safety": "تشکیل کمیته مستقل پایش داده و ایمنی (DSMB)",
                 "preregistration": "پیش‌ثبت رسمی در پایگاه IRCT یا ClinicalTrials.gov پیش از شروع بیمارگیری"
             }
+            stat_ctx = (context or {}).get("statistical_parameters", {}) if isinstance(context, dict) else {}
+            rct_calc = SampleSizeCalculator.compute("clinical_rct", stat_ctx)
+            if rct_calc.total_n is not None:
+                rct_derivation = (
+                    f"بر اساس پارامترهای تاییدشده ({rct_calc.parameters_used})، حجم نمونه پایه برابر $n = {rct_calc.per_arm_n}$ بیمار در هر بازو "
+                    f"و مجموعاً $N = {rct_calc.total_n}$ بیمار محاسبه می‌گردد."
+                )
+            else:
+                rct_derivation = (
+                    "وضعیت محاسبه حجم نمونه: `SAMPLE_SIZE_REQUIRES_INPUT` — محاسبه حجم نمونه کارآزمایی بالینی مستلزم دریافت اندازه اثر ($d$ یا نسبت‌های $p_1, p_2$ / $HR$) "
+                    "و نرخ ریزش احتمالی از گیت اول یا مطالعه پایلوت مستند است."
+                )
+            age_spec = (context or {}).get("age_range") if isinstance(context, dict) else None
+            sex_spec = (context or {}).get("sex") if isinstance(context, dict) else None
+            eligibility_age_sex = (
+                f"- محدوده سنی و جنسیتی منطبق بر مشخصات بیماری هدف ({age_spec or 'تعیین بر اساس اپیدمیولوژی بیماری هدف'}, {sex_spec or 'تعیین بر اساس جمعیت هدف'})."
+                if (age_spec or sex_spec)
+                else "- محدوده سنی و جنسیتی منطبق بر اپیدمیولوژی و مشخصات بالینی بیماری هدف (نیازمند تثبیت در مشخصات طرح)."
+            )
             sample_size_biostatistics = {
                 "replicate_structure": "بیماران مستقل تخصیص‌یافته به دو بازوی درمانی موازی",
                 "experimental_unit": "هر بیمار به عنوان یک واحد تجربی و آماری مستقل",
-                "sample_size_formula_name": "فرمول چو و وانگ (Chow et al., 2017) جهت مقایسه دو گروه موازی در کارآزمایی بالینی (n=64 در هر بازو، جمعاً N=128 بیمار)",
-                "chow_equation": r"$$n = \frac{2(Z_{1-\alpha/2} + Z_{1-\beta})^2}{d^2} = \frac{2(1.96 + 0.84)^2}{0.50^2} \approx 64\text{ per arm } (N=128)$$",
-                "derivation": (
-                    "با فرض اندازه اثر متوسط کوهن (d = 0.50)، سطح خطای نوع اول ۵٪ (alpha = 0.05، Z_1-alpha/2 = 1.96) و توان آماری ۸۰٪ (1-beta = 0.80، Z_1-beta = 0.84)، "
-                    "حجم نمونه پایه برابر n = 64 بیمار در هر گروه و مجموعاً N = 128 بیمار محاسبه می‌گردد (با لحاظ ۱۰٪ نرخ ریزش احتمالی، حدود ۷۱ بیمار در هر بازو و مجموع N = 142 بیمار غربالگری می‌شود)."
-                ),
+                "sample_size_formula_name": "فرمول مقایسه دو بازوی موازی در کارآزمایی بالینی (Chow et al.)",
+                "chow_equation": rct_calc.latex_equation or r"$$n = \frac{2(Z_{1-\alpha/2} + Z_{1-\beta})^2}{d^2}$$",
+                "derivation": rct_derivation,
+                "computed_result": rct_calc.to_dict(),
                 "statistical_test": "آزمون تی مستقل، تحلیل کوواریانس (ANCOVA) برای تعدیل مقادیر پایه، و رویکرد Intention-to-Treat در نرم‌افزار SPSS/R"
             }
             combination_index_rules = {
@@ -462,7 +523,7 @@ class MethodologyResearchSubagent:
                 ),
                 17: (
                     f"- تشخیص قطعی بالینی و آزمایشگاهی بیماری بر مبنای معیارهای استاندارد تشخیصی.\n"
-                    f"- سن بین ۱۸ الی ۶۵ سال در هر دو جنس.\n"
+                    f"{eligibility_age_sex}\n"
                     f"- عدم سابقه مصرف داروهای مداخله‌گر در حداقل ۴ هفته گذشته.\n"
                     f"- اعلام رضایت آگاهانه کتبی جهت شرکت در کارآزمایی بالینی."
                 ),
@@ -529,9 +590,50 @@ class MethodologyResearchSubagent:
         # ARCHETYPE 4: IN VIVO ANIMAL MODEL
         # =====================================================================
         elif archetype == "IN_VIVO_ANIMAL_MODEL":
+            ctx_dict = context if isinstance(context, dict) else {}
+            species = ctx_dict.get("species")
+            strain = ctx_dict.get("strain")
+            sex_animal = ctx_dict.get("sex")
+            age_weeks = ctx_dict.get("age_weeks")
+            primary_outcome = ctx_dict.get("primary_outcome")
+            missing_animal_fields = [
+                f_name for f_name, f_val in [
+                    ("species", species), ("strain", strain), ("sex", sex_animal),
+                    ("age_weeks", age_weeks), ("primary_outcome", primary_outcome),
+                ] if not f_val
+            ]
+            if missing_animal_fields and target_model == "Standard Biological / Cellular Model":
+                animal_model_label = f"MISSING_ANIMAL_MODEL_SPEC ({', '.join(missing_animal_fields)})"
+            elif target_model != "Standard Biological / Cellular Model":
+                animal_model_label = target_model
+            else:
+                animal_model_label = f"{species} ({strain}, {sex_animal}, {age_weeks} weeks)"
+            outcome_label = primary_outcome or "پیامد اولیه اختصاصی بیماری هدف (ثبت‌شده در PROPOSAL_SPEC)"
+
+            stat_ctx = ctx_dict.get("statistical_parameters", {})
+            invivo_groups = stat_ctx.get("groups")
+            invivo_n_per_group = stat_ctx.get("n_per_group")
+            invivo_block_df = int(stat_ctx.get("block_df", 0))
+            if invivo_groups and invivo_n_per_group:
+                invivo_total = int(invivo_groups) * int(invivo_n_per_group)
+                mead_vivo = compute_mead_error_df(total_units=invivo_total, num_treatments=int(invivo_groups), block_df=invivo_block_df)
+                invivo_derivation = (
+                    f"بر اساس {invivo_groups} بازوی آزمایشی و {invivo_n_per_group} سر حیوان در هر گروه ($N = {invivo_total}$)، "
+                    f"مقدار درجات آزادی خطا طبق معادله صحیح مید برابر ${mead_vivo['formula']}$ محاسبه می‌شود ({mead_vivo['status']})."
+                )
+                invivo_n_label = f"$N = {invivo_total}$"
+            else:
+                mead_vivo = {"status": "SAMPLE_SIZE_REQUIRES_INPUT"}
+                invivo_derivation = (
+                    "وضعیت محاسبه حجم نمونه: `SAMPLE_SIZE_REQUIRES_INPUT` — محاسبه معادله مید مستلزم ثبت تعداد گروه‌ها ($t$)، "
+                    "تعداد حیوانات در هر گروه و درجات آزادی بلوک‌بندی ($B$) در مشخصات طرح است."
+                )
+                invivo_n_label = "`SAMPLE_SIZE_REQUIRES_INPUT`"
+
             model_specs = {
-                "model_name": target_model if target_model != "Standard Biological / Cellular Model" else "مدل حیوانی آزمایشگاهی استاندارد (موش Balb/c یا رت ویستار)",
-                "authentication": "تایید نژاد، سن (۶ تا ۸ هفته)، وزن استاندارد و وضعیت عاری از پاتوژن‌های اختصاصی (SPF)",
+                "model_name": animal_model_label,
+                "missing_animal_fields": missing_animal_fields,
+                "authentication": f"تایید گونه/نژاد ({species or 'REQUIRES_INPUT'}/{strain or 'REQUIRES_INPUT'})، سن ({age_weeks or 'REQUIRES_INPUT'} هفته) و وضعیت SPF",
                 "medium": "نگهداری در شرایط استاندارد حیوانی (دما ۲۲±۲ درجه، چرخه ۱۲ ساعت روشنایی/تاریکی و دسترسی آزاد به آب و غذا)",
                 "incubation": "تهویه مناسب قفس‌ها و رعایت دوره سازگاری حداقل ۱ هفته پیش از شروع مداخلات",
                 "governance": "انطباق با راهنماهای مراقبت و استفاده از حیوانات آزمایشگاهی (ARRIVE 2.0 Guidelines)"
@@ -543,13 +645,13 @@ class MethodologyResearchSubagent:
             }
             assays_and_controls = {
                 "in_vivo_endpoints": {
-                    "name": "سنجش اثر درمانی در مدل حیوانی (تغییرات وزن، حجم تومور، بیومارکرهای سرمی و آسیب‌شناسی بافتی)",
-                    "monitoring": "ثبت روزانه وزن و وضعیت عمومی و اندازه‌گیری دوره‌ای با کولیس دیجیتال",
+                    "name": f"سنجش اثر درمانی در مدل حیوانی ({outcome_label}، تغییرات وزن و آسیب‌شناسی بافتی)",
+                    "monitoring": "ثبت روزانه وزن و وضعیت عمومی و اندازه‌گیری دوره‌ای پیامد اولیه",
                     "welfare": "پایش نقاط پایانی انسانی (Humane Endpoints) جهت کاهش رنج حیوانات"
                 },
                 "histopathology": {
                     "name": "بررسی پاتولوژی و رنگ‌آمیزی H&E بافت‌های ارگان هدف جهت ارزیابی ایمنی و اثربخشی",
-                    "differentiation": "ارزیابی میزان نکروز، آپوپتوز و شاخص‌های سمیت ارگانی (کبد و کلیه)"
+                    "differentiation": "ارزیابی شاخص‌های بافتی و سمیت ارگانی (کبد و کلیه)"
                 }
             }
             gene_expression_miqe = {
@@ -558,20 +660,17 @@ class MethodologyResearchSubagent:
                 "dual_reference_genes": "سنجش بیان ژن‌ها با RT-qPCR با نرمال‌سازی نسبت به ژن‌های پایدار بافتی (Gapdh و Actb)"
             }
             sample_size_biostatistics = {
-                "replicate_structure": "حداقل ۶ سر حیوان در هر بازوی آزمایشی بر مبنای استاندارد ARRIVE و Festing",
+                "replicate_structure": "تخصیص تصادفی حیوانات در بازوهای آزمایشی بر مبنای استاندارد ARRIVE و Festing",
                 "experimental_unit": "هر سر حیوان آزمایشگاهی به عنوان یک واحد تجربی و آماری مستقل",
                 "sample_size_formula_name": "معادله تخصیص منابع فستینگ (Mead's Resource Equation for Animals)",
-                "mead_equation": r"$$E = N - B - T$$",
-                "derivation": (
-                    "در این رابطه با فرض ۴ بازوی آزمایشی و ۶ سر حیوان در هر گروه ($N = 24$)، درجات آزادی بلوک‌بندی ($B = 1$) "
-                    "و درجات آزادی تیمار ($T = 4 - 1 = 3$)، مقدار درجات آزادی خطا $E = 24 - 1 - 3 = 20$ حاصل می‌شود "
-                    "که دقیقاً در بازه استاندارد طلایی فستینگ ($10 \\le E \\le 20$) قرار دارد."
-                ),
+                "mead_equation": r"$$E = (N - 1) - B - (T - 1)$$",
+                "derivation": invivo_derivation,
+                "computed_result": mead_vivo,
                 "statistical_test": "تحلیل واریانس اندازه‌گیری‌های مکرر (Repeated Measures ANOVA) و آزمون تعقیبی توکی در GraphPad Prism"
             }
             combination_index_rules = {
                 "software": "نرم‌افزار تحلیلی GraphPad Prism v9 / SPSS",
-                "synergism": "کاهش معنادار آماری حجم ضایعه/تومور در گروه ترکیبی نسبت به تک‌دارویی‌ها",
+                "synergism": f"بهبود معنادار آماری پیامد اولیه ({outcome_label}) در گروه ترکیبی نسبت به تک‌دارویی‌ها",
                 "additive": "اثر جمع‌پذیر معادل مجموع مهار",
                 "antagonism": "تداخل منفی یا افزایش عوارض سمیت"
             }
@@ -601,7 +700,7 @@ class MethodologyResearchSubagent:
                     "مرکز نگهداری و پرورش حیوانات آزمایشگاهی و آزمایشگاه تحقیقاتی فیزیولوژی و فارماکولوژی دانشکده علوم پزشکی."
                 ),
                 17: (
-                    "- سن استاندارد (۶ تا ۸ هفته) و وزن یکنواخت در شروع مطالعه.\n"
+                    (f"- سن استاندارد ({age_weeks} هفته) و وزن یکنواخت در شروع مطالعه.\n" if age_weeks else "- سن و وزن استاندارد متناسب با مدل حیوانی تاییدشده در شروع مطالعه.\n") +
                     "- سلامت کامل بالینی و عاری بودن از عوامل بیماری‌زا (Specific Pathogen Free: SPF).\n"
                     "- سپری نمودن موفق دوره سازگاری حداقل ۱ هفته در محیط آزمایشگاه."
                 ),
@@ -630,7 +729,7 @@ class MethodologyResearchSubagent:
                     "تعیین حجم نمونه بر اساس استاندارد بین‌المللی ARRIVE 2.0 و معادله تخصیص منابع فستینگ (Mead's Resource Equation) انجام شده است:\n\n"
                     f"{sample_size_biostatistics['mead_equation']}\n\n"
                     f"{sample_size_biostatistics['derivation']}\n\n"
-                    "این طراحی متضمن تامین توان آماری مطلوب ($1 - \\beta \\ge 0.80$) بدون استفاده غیرضروری از حیوانات آزمایشگاهی می‌باشد."
+                    "این طراحی متضمن تامین درجات آزادی خطای کافی طبق معادله تخصیص منابع مید بدون استفاده غیرضروری از حیوانات آزمایشگاهی می‌باشد."
                 ),
                 23: (
                     "- بررسی نرمال بودن توزیع داده‌ها با آزمون شاپیرو-ویلک (Shapiro-Wilk).\n"
@@ -658,7 +757,7 @@ class MethodologyResearchSubagent:
                 27: (
                     "### پروتکل گام‌به‌گام اجرایی مطالعه حیوانی (Step-by-Step Cohesive Protocol)\n\n"
                     "**گام ۱: سازگاری و قرنطینه حیوانات:** نگهداری حیوانات آزمایشگاهی در خانه حیوانات به مدت ۷ روز پیش از مداخله در شرایط استاندارد نوری و دمایی.\n\n"
-                    "**گام ۲: تصادفی‌سازی و گروه‌بندی:** تخصیص تصادفی حیوانات به بازوهای شاهد، مداخله منفرد ۱، مداخله منفرد ۲ و ترکیب همزمان (هر گروه ۶ سر، کل $N = 24$).\n\n"
+                    f"**گام ۲: تصادفی‌سازی و گروه‌بندی:** تخصیص تصادفی حیوانات به بازوهای شاهد و مداخله بر اساس حجم نمونه مصوب ({invivo_n_label}).\n\n"
                     "**گام ۳: اعمال مداخلات درمانی:** تجویز دوره‌ای دوزهای بهینه‌شده داروها با سرنگ‌های کالیبره طبق جدول زمان‌بندی مدون.\n\n"
                     "**گام ۴: پایش پارامترهای عمومی و پیامدها:** اندازه‌گیری منظم وزن، مصرف آب و غذا و رصد نشانه‌های رفتاری و بالینی.\n\n"
                     "**گام ۵: اتانازی اخلاقی و نمونه‌برداری:** اجرای اتانازی بدون درد در پایان دوره، خونگیری جهت سنجش بیومارکرهای سرمی و جداسازی بافت‌های هدف.\n\n"
@@ -697,17 +796,37 @@ class MethodologyResearchSubagent:
                 "contingency_table": "ترسیم جدول توافقی ۲ در ۲ (True Positive, False Positive, True Negative, False Negative)",
                 "cut_off_optimization": "بهینه‌سازی نقطه برش بر مبنای شاخص یودن (Youden's J Index)"
             }
+            stat_ctx = (context or {}).get("statistical_parameters", {}) if isinstance(context, dict) else {}
+            bud_res = compute_buderer_sample_size(
+                expected_sensitivity=stat_ctx.get("expected_sensitivity", stat_ctx.get("sensitivity")),
+                expected_specificity=stat_ctx.get("expected_specificity", stat_ctx.get("specificity")),
+                prevalence=stat_ctx.get("prevalence"),
+                precision_d=stat_ctx.get("precision_d", stat_ctx.get("d")),
+                alpha=float(stat_ctx.get("alpha", 0.05)),
+                dropout=float(stat_ctx.get("dropout", 0.0)),
+            )
+            if bud_res["status"] == "COMPUTED":
+                diag_derivation = (
+                    f"بر مبنای فرمول بودرر با حساسیت {bud_res['sensitivity']}، ویژگی {bud_res['specificity']}، "
+                    f"شیوع {bud_res['prevalence']} و دقت {bud_res['precision_d']}، حجم نمونه نهایی برابر با $N = {bud_res['n_final']}$ تعیین می‌گردد."
+                )
+                diag_n_label = f"$n = {bud_res['n_final']}$"
+            else:
+                diag_derivation = (
+                    "وضعیت محاسبه حجم نمونه: `SAMPLE_SIZE_REQUIRES_INPUT` — محاسبه فرمول بودرر نیازمند ثبت حساسیت مورد انتظار، "
+                    "ویژگی مورد انتظار، شیوع بیماری و دقت برآورد ($d$) از گیت اول یا شواهد مستند است."
+                )
+                diag_n_label = "`SAMPLE_SIZE_REQUIRES_INPUT`"
+
+            diag_bsl = (context or {}).get("biosafety_level") if isinstance(context, dict) else None
+            diag_age_criterion = (context or {}).get("age_range") if isinstance(context, dict) else None
             sample_size_biostatistics = {
                 "replicate_structure": "نمونه‌های بالینی مستقل با خوانش موازی آزمون شاخص و استاندارد مرجع",
                 "experimental_unit": "هر بیمار مشکوک به عنوان یک واحد تشخیصی مستقل",
                 "sample_size_formula_name": "فرمول حجم نمونه بودرر برای مطالعات دقت تشخیصی (Buderer's Formula)",
                 "buderer_equation": r"""$$n_{sens} = \frac{Z_{1-\alpha/2}^2 \cdot S_N (1 - S_N)}{L^2 \cdot Prev}$$""",
-                "derivation": (
-                    "بر مبنای فرمول بودرر، با فرض سطح اطمینان ۹۵٪ ($Z = 1.96$)، حساسیت مورد انتظار ۸۵٪ ($S_N = 0.85$)، "
-                    "خطای مجاز برآورد ۵٪ ($L = 0.05$) و شیوع تخمینی بیماری در جمعیت مشکوک ۳۰٪ ($Prev = 0.30$)، "
-                    "حجم نمونه به صورت $n = \\frac{1.96^2 \\times 0.85 \\times 0.15}{0.05^2 \\times 0.30} \\approx 654$ نفر برآورد شده "
-                    "و با احتساب ۱۰٪ احتمال افت کیفیت نمونه‌ها، حجم نهایی به ۷۲۷ بیمار مشکوک تثبیت می‌گردد."
-                ),
+                "derivation": diag_derivation,
+                "computed_result": bud_res,
                 "statistical_test": "تحلیل جدول توافقی ۲×۲، استخراج حساسیت، ویژگی، PPV، NPV، نسبت‌های احتمال (LR+/LR-)، منحنی ROC و سطح زیر منحنی (AUC) با ۹۵٪ CI"
             }
             combination_index_rules = {
@@ -742,7 +861,7 @@ class MethodologyResearchSubagent:
                 17: (
                     f"- وجود علائم یا نشانه‌های بالینی و آزمایشگاهی منطبق بر ظن اولیه به {target_model}.\n"
                     "- عدم آغاز درمان اختصاصی پیش از نمونه‌گیری آزمون شاخص.\n"
-                    "- سن ۱۸ سال و بالاتر و اعلام رضایت کتبی جهت شرکت در طرح و نمونه‌گیری بیولوژیک."
+                    + (f"- محدوده سنی واجد شرایط ({diag_age_criterion}) و اعلام رضایت آگاهانه کتبی." if diag_age_criterion else "- اعلام رضایت آگاهانه کتبی جهت شرکت در طرح مطابق محدوده سنی بیماری هدف.")
                 ),
                 18: (
                     "- ناکافی یا مخدوش بودن نمونه‌های بیولوژیک (همولیز شدید، لخته، یا حجم ناکافی).\n"
@@ -785,9 +904,7 @@ class MethodologyResearchSubagent:
                     "- انطباق کامل با دستورالعمل‌های بیانیه هلسینکی."
                 ),
                 25: (
-                    "- انجام مراحل آزمایشگاهی تحت شرایط سطح ایمنی زیستی ۲ (BSL-2) به دلیل کار با نمونه‌های مایعات بیولوژیک انسانی.\n"
-                    "- استفاده از تجهیزات کامل حفاظت فردی (PPE)، هودهای بیولوژیک استاندارد و سیفتی‌باکس جهت پسماندهای تیز.\n"
-                    "- اتوکلاو نمودن کلیه پسماندهای زیستی عفونی پیش از دفع نهایی."
+                    (f"- رعایت الزامات ایمنی زیستی ({diag_bsl}) در مواجهه با نمونه‌های بیولوژیک و دفع استاندارد پسماندها." if diag_bsl else "- رعایت پروتکل‌های استاندارد حفاظت داده‌های تشخیصی و ایمنی محیطی متناسب با ماهیت آزمون شاخص (تصویربرداری/داده‌محور/آزمایشگاهی).")
                 ),
                 26: (
                     "- سوگیری طیف (Spectrum Bias): مهار از طریق ورود متوالی کلیه مراجعین مشکوک با طیف‌های مختلف علائم بالینی.\n"
@@ -797,7 +914,7 @@ class MethodologyResearchSubagent:
                 27: (
                     "### پروتکل گام‌به‌گام اجرایی مطالعه دقت تشخیصی (Step-by-Step Cohesive Protocol)\n\n"
                     "**گام ۱: تدوین پروتکل و اخذ مجوزها:** طراحی پروتکل منطبق با بیانیه STARD 2015 و اخذ تاییدیه کمیته اخلاق زیست‌پزشکی.\n\n"
-                    "**گام ۲: نمونه‌گیری متوالی از مراجعین مشکوک:** ورود پیوسته و بدون سوگیری بیماران مشکوک واجد شرایط به مطالعه تا سقف حجم نمونه مصوب ($n = 727$).\n\n"
+                    f"**گام ۲: نمونه‌گیری متوالی از مراجعین مشکوک:** ورود پیوسته و بدون سوگیری بیماران مشکوک واجد شرایط به مطالعه تا سقف حجم نمونه مصوب ({diag_n_label}).\n\n"
                     "**گام ۳: اخذ نمونه‌های بیولوژیک و کورسازی:** نمونه‌گیری استاندارد، کدگذاری دوگانه بی‌نام و انتقال به آزمایشگاه در شرایط زنجیره سرد.\n\n"
                     "**گام ۴: اجرای مستقل آزمون شاخص و استاندارد مرجع:** اندازه‌گیری بیومارکر/کیت با آزمون شاخص و اجرای همزمان آزمون استاندارد طلایی توسط ارزیابان مستقل و بدون اطلاع از نتایج یکدیگر.\n\n"
                     "**گام ۵: ممیزی داده‌ها و کدگشایی:** ثبت نتایج در پایگاه داده دوگانه، رفع مغایرت‌ها و قفل کردن پایگاه داده جهت تحلیل آماری.\n\n"
@@ -976,22 +1093,86 @@ class MethodologyResearchSubagent:
             formatted_sections = {}
 
         # =====================================================================
-        # ARCHETYPE 6: DEFAULT IN VITRO MOLECULAR & CELLULAR COMBINATION
+        # ARCHETYPE 8B: NARRATIVE REVIEW (SANRA 2019)
         # =====================================================================
-        else:
+        elif archetype == "NARRATIVE_REVIEW_SANRA":
+            model_specs = {
+                "model_name": target_model if target_model != "Standard Biological / Cellular Model" else "پیکره مقالات علمی و مرورهای بالینی مرتبط در پایگاه‌های معتبر",
+                "authentication": "مقیاس استاندارد ارزیابی کیفیت مرورهای روایتی (SANRA 2019)",
+                "sampling_strategy": "جستجوی هدفمند و شفاف در پایگاه‌های PubMed، Scopus، Embase و Web of Science تا اشباع مفهومی ادبیات",
+                "target_population": "مقالات اصیل و مرورهای مرجع مرتبط با پرسش پژوهش",
+            }
+            exposure_regimen = {
+                "search_strategy": f"استراتژی جستجوی بولین و کلیدواژه‌های MeSH پیرامون {agt1} و {agt2} با ثبت بازه زمانی و معیارهای ورود/خروج مقالات",
+                "synthesis_framework": "چارچوب سنتز کیفی و ماتریس مقایسه تطبیقی مطالعات منطبق بر ۶ محور SANRA",
+            }
+            assays_and_controls = {
+                "bias_control": "پرهیز از سوگیری انتخاب مقاله، پوشش متوازن دیدگاه‌های متعارض و شفافیت معیارهای گزینش متون",
+            }
+            gene_expression_miqe = {
+                "guideline": "استاندارد بین‌المللی SANRA (Scale for the Assessment of Narrative Review Articles)",
+            }
+            sample_size_biostatistics = {
+                "replicate_structure": "واحد تحلیل، هر مقاله یا سند علمی واجد شرایط است",
+                "sample_size_formula_name": "استراتژی انتخاب شواهد و اشباع مفهومی ادبیات (SANRA Literature Saturation)",
+                "derivation": (
+                    "در مطالعات مرور روایتی (Narrative Review)، محاسبه حجم نمونه آماری (کوکران، مید یا توان آزمون) موضوعیت ندارد؛ "
+                    "کفایت شواهد بر اساس استراتژی شفاف انتخاب متون و دستیابی به اشباع مفهومی دیدگاه‌های همسو و متعارض تعیین می‌شود."
+                ),
+                "statistical_test": "سنتز نقلی، جدول‌بندی تطبیقی یافته‌ها و ماتریس مقایسه مطالعات (Study Comparison Matrix)",
+            }
+            combination_index_rules = {"software": "EndNote / Rayyan برای مدیریت منابع و ماتریس مقایسه متون"}
+            formatted_sections = {
+                13: f"طرح حاضر یک مطالعه مرور روایتی علمی (Narrative Review) مبتنی بر استاندارد SANRA پیرامون {model_specs['model_name']} است.",
+                14: "مطالعه ثانویه از نوع مرور روایتی (Narrative Review — SANRA 2019 Guideline).",
+                15: f"پیکره مطالعات علمی منتشرشده در پایگاه‌های PubMed، Scopus و Web of Science مرتبط با {model_specs['model_name']}.",
+                16: "پایگاه‌های نمایه‌سازی بین‌المللی در مرکز تحقیقات دانشگاه علوم پزشکی.",
+                17: "- مقالات داوری‌شده اصیل و مرجع مرتبط با کلیدواژه‌های MeSH پژوهش در بازه زمانی تعریف‌شده.",
+                18: "- مقالات فاقد داده قابل اتکا، سرمقاله‌های بدون شواهد و متون تکراری.",
+                19: "- کاربرگ ساختارمند استخراج داده، ماتریس مقایسه مطالعات و چک‌لیست ۶ گانه SANRA.",
+                20: "- ارزیابی اعتبار جستجو و شفافیت معیارهای ورود متون توسط دو پژوهشگر مستقل.",
+                21: "- مستندسازی کامل استراتژی جستجو و ثبت دلایل شمول یا حذف مقالات جهت تکرارپذیری.",
+                22: "در مطالعات مرور روایتی مطابق استاندارد SANRA، فرمول‌های حجم نمونه انسانی، حیوانی یا سلولی کاربرد ندارد؛ معیار کفایت داده، استراتژی انتخاب شواهد و اشباع مفهومی ادبیات در پایگاه‌های علمی مرجع است.",
+                23: "روش سنتز نقلی و ماتریس مقایسه مطالعات (Study Comparison Matrix) با تفکیک شواهد همسو و متعارض بدون تحمیل آزمون‌های پارامتری نامرتبط.",
+                24: "- استناد دقیق، پرهیز از تحریف یافته‌ها و اعلام شفاف نبود تعارض منافع.",
+                25: "- حفاظت از پایگاه داده کتاب‌شناختی با پشتیبان‌گیری رمزنگاری‌شده (بدون مداخله زیستی/آزمایشگاهی).",
+                26: "- سوگیری انتخاب مقاله، سوگیری انتشار، عدم شفافیت استراتژی جستجو و پوشش ناقص دیدگاه‌های متعارض: مهار با گزارش کامل رشته‌های جستجو و چک‌لیست SANRA.",
+                27: "### پروتکل گام‌به‌گام مرور روایتی (SANRA)\n\n**گام ۱:** تدوین پرسش پژوهش و کلیدواژه‌های MeSH.\n\n**گام ۲:** جستجوی شفاف در PubMed/Scopus/WoS.\n\n**گام ۳:** غربالگری و تشکیل ماتریس مقایسه مطالعات.\n\n**گام ۴:** سنتز نقلی متوازن دیدگاه‌های همسو و متعارض مطابق چک‌لیست SANRA.",
+            }
+
+        # =====================================================================
+        # ARCHETYPE 6: IN VITRO MOLECULAR & CELLULAR COMBINATION
+        # =====================================================================
+        elif archetype == "IN_VITRO_CELLULAR_COMBINATION":
+            resolved_medium = resolve_cell_line_medium(target_model)
             # 1. Target Model & Culture Specs (GCCP-compliant)
+            medium_verified = (resolved_medium != "REQUIRES_VERIFIED_CULTURE_MEDIUM")
             model_specs = {
                 "model_name": target_model,
                 "authentication": "احراز هویت ژنتیکی پروفایل STR (Short Tandem Repeat) و غربالگری منفی مایکوپلاسما با PCR",
-                "medium": "محیط کشت RPMI-1640 یا Ham's F-12K غنی‌شده با ۱۰٪ سرم جنین گاوی (FBS غیرفعال‌شده با حرارت) و ۱٪ پنی‌سیلین-استرپتومایسین",
+                "medium": (
+                    f"محیط کشت {resolved_medium} غنی‌شده با ۱۰٪ سرم جنین گاوی (FBS غیرفعال‌شده با حرارت) و ۱٪ پنی‌سیلین-استرپتومایسین"
+                    if medium_verified
+                    else "محیط کشت استاندارد اختصاصی رده سلولی (نیازمند تایید و درج نام دقیق محیط پایه از شناسنامه ATCC)"
+                ),
+                "culture_medium_warning": None if medium_verified else "UNREGISTERED_CELL_LINE_MEDIUM",
                 "incubation": "دمای ۳۷ درجه سانتی‌گراد، اتمسفر مرطوب با رطوبت نسبی >۹۵٪ و ۵٪ دی‌اکسید کربن (CO2)",
                 "passaging": "استفاده از سلول‌ها در فاز رشد لگاریتمی (پاساژهای ۳ تا ۱۵) با تراکم تلاقی (Confluency) زیر ۸۰ درصد"
             }
 
+            ctx_dict = context if isinstance(context, dict) else {}
+            stat_ctx = ctx_dict.get("statistical_parameters", {})
+            spec_num_groups = ctx_dict.get("num_groups") or stat_ctx.get("num_groups") or stat_ctx.get("groups")
+            if spec_num_groups is None:
+                # Default group count kept within Mead's 10 <= E <= 20 window for 3 biological replicates (7 * 3 = 21 -> E = 12)
+                spec_num_groups = 7 if agt2 else 6
+            spec_num_groups = int(spec_num_groups)
+
             # 2. Exposure Regimen & Dosing Matrix
             exposure_regimen = {
+                "num_groups": spec_num_groups,
                 "monotherapy_screening": "غربالگری تک‌دارویی در دامنه لگاریتمی برای تعیین غلظت مهار ۵۰٪ رشد (IC50) در بازه‌های زمانی ۲۴، ۴۸ و ۷۲ ساعت",
-                "combination_matrix": "طراحی فاکتوریل با ماتریس غلظت‌های ترکیبی (۵ غلظت از مداخله اول × ۵ غلظت از مداخله دوم بر مبنای مضارب کسری و چندبرابری IC50: 0.25x, 0.5x, 1x, 2x, 4x)",
+                "combination_matrix": f"طراحی فاکتوریل با {spec_num_groups} گروه آزمایشی (شامل کنترل حلال، سطوح تک‌دارویی و غلظت‌های ترکیبی بر مبنای مضارب IC50)",
                 "vehicle_control": "غلظت نهایی حلال ناقل (DMSO یا آب مقطر استریل) اکیداً کمتر از ۰.۱ درصد حجمی (v/v)"
             }
 
@@ -1025,22 +1206,57 @@ class MethodologyResearchSubagent:
                 "quantification_method": "کمی‌سازی نسبی بیان با روش ۲ به توان منفی دلتا دلتا Ct ($2^{-\\Delta\\Delta C_t}$)"
             }
 
-            # 5. Sample Size & Biostatistical Rigor (Mead's Resource Equation + Two-Way Factorial ANOVA)
+            # 5. Sample Size & Biostatistical Rigor (Mead's Resource Equation + Real ANOVA Power)
+            n_bio = int(stat_ctx.get("n_bio", stat_ctx.get("replicates", 3)))
+            total_units = spec_num_groups * n_bio
+            block_df = int(stat_ctx.get("block_df", max(0, n_bio - 1)))
+            mead_res = compute_mead_error_df(total_units=total_units, num_treatments=spec_num_groups, block_df=block_df)
+            effect_size_f = stat_ctx.get("effect_size_f")
+            anova_res = compute_anova_power_and_n(
+                num_groups=spec_num_groups,
+                effect_size_f=float(effect_size_f) if effect_size_f is not None else None,
+                alpha=float(stat_ctx.get("alpha", 0.05)),
+                target_power=float(stat_ctx.get("power", 0.80)),
+                n_total=total_units,
+            )
+            biostats_num_groups = spec_num_groups
+            assert exposure_regimen["num_groups"] == biostats_num_groups, (
+                f"Group count mismatch: exposure_regimen={exposure_regimen['num_groups']} vs biostats={biostats_num_groups}"
+            )
+            if anova_res["status"] == "COMPUTED":
+                power_pct = round(anova_res["achieved_power"] * 100.0, 2)
+                power_text = (
+                    f"تحلیل واقعی توان آماری آنالیز واریانس یک‌طرفه (F-test ANOVA) برای $k = {spec_num_groups}$ گروه و $N = {total_units}$ واحد تجربی "
+                    f"با اندازه اثر $f = {effect_size_f}$ در سطح $\\alpha = {anova_res['alpha']}$، توان محقق‌شده برابر با **{power_pct}%** "
+                    f"(حداقل N مورد نیاز برای توان ۸۰٪: {anova_res['required_n_for_target_power']}) محاسبه گردید."
+                )
+            else:
+                power_text = (
+                    "وضعیت محاسبه توان آماری: `SAMPLE_SIZE_REQUIRES_INPUT` — محاسبه دقیق توان آزمون مستلزم ثبت اندازه اثر ($f$) "
+                    "از مطالعه پایلوت یا شواهد مستند است."
+                )
+
             sample_size_biostatistics = {
-                "replicate_structure": "حداقل ۳ تکرار بیولوژیکی کاملاً مستقل در روزها و پاساژهای سلولی مجزا (n = 3 Biological Replicates)، هر یک با ۳ تکرار تکنیکی درون‌پلیتی (Technical Triplicates)",
+                "num_groups": biostats_num_groups,
+                "replicate_structure": f"{n_bio} تکرار بیولوژیکی مستقل در روزها و پاساژهای سلولی مجزا (n = {n_bio} Biological Replicates)، هر یک با ۳ تکرار تکنیکی درون‌پلیتی",
                 "experimental_unit": "میانگین تکرارهای تکنیکی درون‌پلیتی به عنوان ۱ واحد تجربی مستقل در تحلیل آماری وارد می‌شود (اجتناب از خطای شبه‌تکرار Pseudo-Replication Fallacy)",
-                "sample_size_formula_name": "معادله تخصیص منابع مید (Mead's Resource Equation) و محاسبه توان آنالیز واریانس فاکتوریل",
-                "mead_equation": r"$$E = N - B - T$$",
+                "sample_size_formula_name": "معادله تخصیص منابع مید (Mead's Resource Equation) و محاسبه توان آنالیز واریانس",
+                "mead_equation": r"$$E = (N - 1) - B - (T - 1)$$",
                 "mead_derivation": (
-                    "در این رابطه $N$ کل واحدهای تجربی مستقل ($N = 10 \\times 3 = 30$ با احتساب کنترل، تک‌دارویی‌ها و غلظت‌های ترکیبی)، "
-                    "$B$ درجات آزادی اثر بلوک‌بندی آزمایشگاهی ($B = k_{blocks} - 1 = 3 - 1 = 2$ به ازای ۳ روز کاری مستقل) و $T$ درجات آزادی تیمارها ($T = 10 - 1 = 9$) است. "
-                    "در نتیجه درجات آزادی خطای آزمون $E = 30 - 2 - 9 = 19$ محاسبه می‌شود که دقیقاً در بازه بهینه استاندارد بین‌المللی ($10 \\le E \\le 20$) قرار دارد."
+                    (
+                        f"در این رابطه $N = {spec_num_groups} \\times {n_bio} = {total_units}$ کل واحدهای تجربی مستقل، "
+                        f"$B = {block_df}$ درجات آزادی اثر بلوک‌بندی و $T - 1 = {spec_num_groups - 1}$ درجات آزادی تیمارها است. "
+                        f"در نتیجه درجات آزادی خطای آزمون برابر با ${mead_res['formula']}$ محاسبه می‌شود ({mead_res['status']})."
+                    )
+                    if mead_res.get("error_df", 0) <= 20
+                    else (
+                        f"به دلیل تعدد گروه‌های دوز-پاسخ ($k = {spec_num_groups}$، $N = {total_units}$، $E = {mead_res['error_df']} > 20$)، "
+                        f"تعیین کفایت حجم نمونه بر مبنای تحلیل توان آنالیز واریانس فاکتوریل (ANOVA Power Analysis) انجام می‌شود."
+                    )
                 ),
-                "factorial_power_calculation": (
-                    "علاوه بر این، تحلیل مستقل توان آماری آزمون در نرم‌افزار G*Power نشان می‌دهد که با در نظر گرفتن "
-                    "اندازه اثر بزرگ کوهن ($f = 0.40$ معادل $\\eta_p^2 \\ge 0.14$)، سطح خطای نوع اول دوطرفه $\\alpha = 0.05$ "
-                    "و تعداد $n = 3$ تکرار بیولوژیکی مستقل در هر بازو، توان آماری آزمون به ۸۵.۲ درصد ($1 - \\beta = 0.852 > 0.80$) می‌رسد."
-                ),
+                "factorial_power_calculation": power_text,
+                "mead_result": mead_res,
+                "anova_result": anova_res,
                 "statistical_test": "آنالیز واریانس دوطرفه فاکتوریل (Two-Way Factorial ANOVA with interaction) همراه با آزمون تعقیبی توکی (Tukey HSD)"
             }
 
@@ -1056,7 +1272,7 @@ class MethodologyResearchSubagent:
             formatted_sections = {
                 13: (
                     f"مطالعه حاضر به صورت تجربی-آزمایشگاهی (In Vitro) بر روی رده سلولی {target_model} طراحی شده است. "
-                    f"پس از احراز هویت سلولی و بهینه‌سازی شرایط کشت در محیط RPMI-1640 یا Ham's F-12K حاوی ۱۰٪ FBS، سلول‌ها با غلظت‌های لگاریتمی "
+                    f"پس از احراز هویت سلولی و کشت در {model_specs['medium']}، سلول‌ها با غلظت‌های لگاریتمی "
                     f"مداخلات ({agt1} و {agt2}) به صورت منفرد و ترکیبی در فواصل زمانی ۲۴، ۴۸ و ۷۲ ساعت مواجهه داده می‌شوند. "
                     f"زیست‌پذیری سلولی با سنجش MTT، مرگ برنامه‌ریزی‌شده با فلوسایتومتری Annexin V/PI، پتانسیل کلونوژنیک با آزمون تشکیل کلونی "
                     f"و بیان نشانگرهای آپوپتوزی با RT-qPCR ارزیابی خواهد شد."
@@ -1110,12 +1326,12 @@ class MethodologyResearchSubagent:
                 ),
                 22: (
                     "تعیین حجم نمونه بر اساس استانداردهای بین‌المللی تکرارهای زیستی مستقل، معادله تخصیص منابع فستینگ و مید "
-                    f"(Mead's Resource Equation; Festing, 2006) و تحلیل مستقل توان آنالیز واریانس فاکتوریل (G*Power) صورت پذیرفته است:\n\n"
+                    "(Mead's Resource Equation; Festing, 2006) و محاسبه توان آنالیز واریانس صورت پذیرفته است:\n\n"
                     f"{sample_size_biostatistics['mead_equation']}\n\n"
                     f"{sample_size_biostatistics['mead_derivation']}\n\n"
                     f"{sample_size_biostatistics['factorial_power_calculation']}\n\n"
                     "کلیه تکرارهای تکنیکی درون‌پلیتی (Technical Triplicates) جهت ممانعت از خطای شبه‌تکرار (Pseudo-Replication Fallacy) "
-                    "به صورت میانگین یک واحد تجربی لحاظ شده و توان نهایی آماری آزمون در تحلیل مستقل $1 - \\beta = 0.852 > 0.80$ تایید می‌گردد."
+                    "به صورت میانگین یک واحد تجربی لحاظ می‌شوند."
                 ),
                 23: (
                     "- ارزیابی پیش‌فرض نرمال بودن توزیع با آزمون Shapiro-Wilk و همگنی واریانس‌ها با آزمون Levene.\n"
@@ -1154,6 +1370,8 @@ class MethodologyResearchSubagent:
                     "**گام ۶: ارزیابی مولکولی بیان ژن (RT-qPCR):** پس از استخراج RNA با کیفیت بالا (RIN >= 7.0) و سنتز cDNA، بیان ژن‌های هدف با پرایمرهای اختصاصی و نرمال‌سازی همزمان نسبت به دو ژن مرجع پایدار GAPDH و ACTB سنجش می‌گردد."
                 )
             }
+        else:
+            raise ValueError(f"Unsupported archetype: {archetype}")
 
         return CohesiveProtocolResult(
             archetype=archetype,
@@ -1204,7 +1422,7 @@ class MethodologyResearchSubagent:
 
         # 5. Check for Cell culture medium specification
         if any(c in text_lower for c in ["سلول", "cell line", "کشت سلولی", "رده سلولی"]) and not any(m in text_lower for m in ["rpmi", "f-12k", "dmem", "fbs", "محیط کشت"]):
-            findings.append("CULTURE_MEDIUM_UNSPECIFIED: عدم تعیین دقیق محیط کشت اختصاصی رده سلولی (نظیر RPMI-1640 یا Ham's F-12K یا DMEM).")
+            findings.append("CULTURE_MEDIUM_UNSPECIFIED: عدم تعیین دقیق محیط کشت اختصاصی رده سلولی (مطابق بانک سلولی ATCC).")
 
         return {
             "severity": severity,

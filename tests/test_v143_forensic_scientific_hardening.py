@@ -65,12 +65,18 @@ class TestV143ForensicScientificHardening(unittest.TestCase):
         self.assertEqual(recs[1]["section_num"], 28)
 
     def test_02_sample_size_calculator_all_eight_archetypes(self):
-        diag = SampleSizeCalculator.compute("diagnostic")
+        # Missing params must fail closed with SAMPLE_SIZE_REQUIRES_INPUT
+        diag_req = SampleSizeCalculator.compute("diagnostic")
+        self.assertIsNone(diag_req.total_n)
+        self.assertEqual(diag_req.formula_id, "SAMPLE_SIZE_REQUIRES_INPUT")
+
+        # Explicit params compute exact Buderer sample size
+        diag = SampleSizeCalculator.compute("diagnostic", {"sensitivity": 0.85, "specificity": 0.85, "prevalence": 0.30, "d": 0.05, "dropout": 0.10})
         self.assertEqual(diag.parameters_used["n_sens"], 654)
         self.assertEqual(diag.total_n, 727)
 
-        hs = SampleSizeCalculator.compute("health_systems")
-        self.assertEqual(hs.parameters_used["n_deff"], 577)
+        hs = SampleSizeCalculator.compute("health_systems", {"prevalence": 0.50, "d": 0.05, "deff": 1.5, "dropout": 0.10})
+        self.assertEqual(hs.parameters_used["n_cochran_deff"] if "n_cochran_deff" in hs.parameters_used else hs.parameters_used["n_deff"], 577)
         self.assertEqual(hs.total_n, 642)
 
         rct_prop = SampleSizeCalculator.compute("clinical_rct", {"p1": 0.65, "p2": 0.40})
@@ -80,10 +86,10 @@ class TestV143ForensicScientificHardening(unittest.TestCase):
         rct_surv = SampleSizeCalculator.compute("clinical_rct", {"hr": 0.65, "event_rate": 0.70})
         self.assertEqual(rct_surv.formula_id, "CLINICAL_RCT_SURVIVAL_LOGRANK")
 
-        vivo = SampleSizeCalculator.compute("in_vivo")
+        vivo = SampleSizeCalculator.compute("in_vivo", {"groups": 4, "n_per_group": 6, "block_df": 1})
         self.assertEqual(vivo.parameters_used["E"], 19)
 
-        vitro = SampleSizeCalculator.compute("in_vitro")
+        vitro = SampleSizeCalculator.compute("in_vitro", {"groups": 4, "n_bio": 3})
         self.assertGreaterEqual(vitro.per_arm_n, 3)
 
         usab = SampleSizeCalculator.compute("usability")

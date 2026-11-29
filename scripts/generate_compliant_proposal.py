@@ -523,7 +523,8 @@ class ProposalGenerator:
         if archetype == "unknown" and raw_fw in ("EXPERIMENTAL_IN_VITRO", "MECHANISTIC"):
             archetype = "in_vitro"
 
-        is_review = (archetype == "scoping_review")
+        is_review = archetype in ("scoping_review", "narrative_review")
+        is_narrative_review = (archetype == "narrative_review")
         is_usability = (archetype == "usability")
         is_health_sys = (archetype == "health_systems")
         is_epidemiol = (archetype == "epidemiological")
@@ -573,10 +574,21 @@ class ProposalGenerator:
                 else:
                     model_cnums.append(cnum)
 
-            cite_burden = f" [{model_cnums[0]}]" if model_cnums else (" [1]" if studies else "")
-            cite_direct = f" [{direct_cnums[0]}]" if direct_cnums else (" [1]" if studies else "")
-            cite_mech = f" [{mech_cnums[0]}]" if mech_cnums else (f" [{direct_cnums[1]}]" if len(direct_cnums) > 1 else (" [1]" if studies else ""))
-            cite_safety = f" [{safety_cnums[0]}]" if safety_cnums else (f" [{direct_cnums[-1]}]" if len(direct_cnums) > 2 else (" [1]" if studies else ""))
+            cite_burden = f" [{model_cnums[0]}]" if model_cnums else ""
+            cite_direct = f" [{direct_cnums[0]}]" if direct_cnums else ""
+            cite_mech = f" [{mech_cnums[0]}]" if mech_cnums else (f" [{direct_cnums[1]}]" if len(direct_cnums) > 1 else "")
+            cite_safety = f" [{safety_cnums[0]}]" if safety_cnums else (f" [{direct_cnums[-1]}]" if len(direct_cnums) > 2 else "")
+            missing_roles = []
+            if not cite_burden:
+                missing_roles.append("burden_or_model")
+            if not cite_direct:
+                missing_roles.append("direct_intervention")
+            if not cite_mech:
+                missing_roles.append("mechanistic")
+            if not cite_safety:
+                missing_roles.append("safety")
+            if missing_roles:
+                data["missing_citation_roles"] = missing_roles
 
             globocan_cnum = None
             for idx_s, s_item in enumerate(studies[:25], 1):
@@ -1331,51 +1343,39 @@ class ProposalGenerator:
                 )
             elif is_diagnostic:
                 sec_22 = (
-                    "محاسبه حجم نمونه بر اساس فرمول استاندارد بودرر (Buderer's Formula, 1996) جهت مطالعات دقت تشخیصی با فرض حساسیت و ویژگی مورد انتظار ۸۵٪، شیوع بیماری ۲۰٪ و حاشیه خطای مطلق ۵٪ ($d = 0.05$) در سطح اطمینان ۹۵٪ انجام می‌پذیرد:\n\n"
+                    "محاسبه حجم نمونه بر اساس فرمول استاندارد بودرر (Buderer's Formula, 1996) جهت مطالعات دقت تشخیصی انجام می‌پذیرد:\n\n"
                     r"$$n = \frac{Z_{1-\alpha/2}^2 \cdot Se(1-Se)}{d^2 \cdot \text{Prev}}$$"
-                    "\n\nبر این اساس حجم نمونه کل در دامنه بالینی معتبر محاسبه و با ۱۰٪ حاشیه ریزش تثبیت می‌گردد."
+                    "\n\nوضعیت محاسبه: `SAMPLE_SIZE_REQUIRES_INPUT` (مستلزم ثبت حساسیت، ویژگی، شیوع و دقت برآورد در `BIOSTATS_REPORT.json`)."
                 )
             elif is_health_sys:
                 sec_22 = (
-                    "تعیین حجم نمونه بر مبنای استاندارد بین‌المللی فرمول کوکران برای متغیرهای کیفی-نسبتی با لحاظ ضریب اثر طرح خوشه‌ای (DEFF) صورت پذیرفته است:\n\n"
-                    r"$$n = \frac{Z_{1-\alpha/2}^2 \cdot p(1-p)}{d^2} \times DEFF$$"
-                    "\n\nدر این رابطه $Z_{1-\\alpha/2} = 1.96$ معادل سطح اطمینان ۹۵٪، $p = 0.50$ و $d = 0.05$ دقت مطلوب برآورد است. "
-                    r"بر این اساس حجم نمونه پایه $n_{base} = \frac{1.96^2 \times 0.50 \times (1 - 0.50)}{0.05^2} = 384.16 \approx 385$ خانوار/بیمار حاصل می‌گردد. "
-                    "با در نظر گرفتن ضریب اثر طرح خوشه‌ای ($DEFF = 1.5$)، حجم نمونه به $n_{cluster} = 578$ نفر و با لحاظ ۱۰٪ عدم پاسخ به ۶۴۲ خانوار/بیمار می‌رسد:\n\n"
-                    r"$$n_{final} = \frac{n_{cluster}}{1 - 0.10} = \frac{578}{0.90} \approx 642 \text{ خانوار/بیمار}$$"
+                    "تعیین حجم نمونه بر مبنای تفکیک فرمول کوکران (دقت برآورد نسبت با لحاظ FPC و DEFF) و معیار EPV برای رگرسیون لجستیک چندمتغیره انجام می‌پذیرد:\n\n"
+                    r"$$n_0 = \frac{Z_{1-\alpha/2}^2 \cdot p(1-p)}{d^2}, \quad N_{final} = \max(n_{cochran}, n_{EPV})$$"
+                    "\n\nوضعیت محاسبه: `SAMPLE_SIZE_REQUIRES_INPUT` (مستلزم ثبت پارامترهای پایه در `BIOSTATS_REPORT.json`)."
                 )
             elif is_epidemiol:
                 sec_22 = (
-                    "محاسبه حجم نمونه بر مبنای فرمول استاندارد کوکران برای مطالعات مشاهده‌ای صورت پذیرفته است:\n\n"
-                    r"$$n = \frac{Z_{1-\alpha/2}^2 \cdot P(1-P)}{d^2}$$"
-                    "\n\nدر این رابطه $Z = 1.96$ معادل اطمینان ۹۵٪، $P = 0.50$ برای حصول بیشترین حجم نمونه و $d = 0.05$ دقت برآورد است. "
-                    "حجم پایه ۳۸۵ نفر محاسبه شده و با احتساب ۱۰٪ ریزش، تعداد نهایی به ۴۲۸ شرکت‌کننده تعدیل می‌گردد."
+                    "محاسبه حجم نمونه بر مبنای فرمول استاندارد کوکران برای مطالعات مشاهده‌ای و معیار EPV در مدل‌سازی چندمتغیره انجام می‌پذیرد:\n\n"
+                    r"$$n_0 = \frac{Z_{1-\alpha/2}^2 \cdot P(1-P)}{d^2}$$"
+                    "\n\nوضعیت محاسبه: `SAMPLE_SIZE_REQUIRES_INPUT` (مستلزم ثبت شیوع و دقت برآورد در `BIOSTATS_REPORT.json`)."
                 )
             elif is_in_vivo:
                 sec_22 = (
-                    "تعیین حجم نمونه در مطالعه حیوانی بر مبنای راهنمای بین‌المللی ARRIVE Guidelines و معادله تخصیص منابع فستینگ (Festing & Altman, 2002; Festing, 2006) انجام می‌پذیرد:\n\n"
-                    r"$$E = N - B - T$$"
-                    "\n\nدر این رابطه، $N$ کل حیوانات آزمایشگاهی، $B$ اثر بلوک‌بندی و $T$ درجات آزادی تیمارها است. "
-                    "طبق استاندارد جهانی Festing، مقدار درجات آزادی خطا ($E$) باید در بازه $10 \\le E \\le 20$ قرار گیرد. "
-                    "با فرض ۴ بازوی آزمایشی و ۶ سر حیوان در هر گروه ($N = 24$)، مقدار $E = 24 - 1 - 3 = 20$ حاصل می‌شود."
+                    "تعیین حجم نمونه در مطالعه حیوانی بر مبنای راهنمای بین‌المللی ARRIVE Guidelines و معادله تخصیص منابع مید (Festing, 2006) انجام می‌پذیرد:\n\n"
+                    r"$$E = (N - 1) - B - (T - 1), \quad 10 \le E \le 20$$"
+                    "\n\nوضعیت محاسبه: `SAMPLE_SIZE_REQUIRES_INPUT` (مستلزم ثبت تعداد گروه‌ها، بلوک‌ها و حیوانات هر گروه در `BIOSTATS_REPORT.json`)."
                 )
             elif is_clinical:
                 sec_22 = (
-                    "محاسبه حجم نمونه بر اساس استاندارد مرجع کارآزمایی‌های بالینی چو و وانگ (Chow, Shao, Wang, & Lokhnygina, 2017) جهت مقایسه دو گروه موازی با تکیه بر حداقل تفاوت معنادار بالینی (MCID) انجام می‌پذیرد:\n\n"
-                    r"$$n = \frac{2(Z_{1-\alpha/2} + Z_{1-\beta})^2 \cdot \sigma^2}{\Delta^2} = \frac{2(Z_{1-\alpha/2} + Z_{1-\beta})^2}{d^2} = \frac{2(1.96 + 0.84)^2}{0.50^2} \approx 64\text{ per arm } (N = 128)$$"
-                    "\n\nدر این معادله، $\\Delta$ بیانگر حداقل تفاوت معنادار بالینی (MCID) و $\\sigma$ انحراف معیار جمعیت هدف است که با توان آماری ۸۰٪ ($1-\\beta = 0.80, Z_{1-\\beta} = 0.84$)، سطح خطای نوع اول دوطرفه ۵٪ ($\\alpha = 0.05, Z_{1-\\alpha/2} = 1.96$) "
-                    "و اندازه اثر استاندارد ($d = \\Delta / \\sigma = 0.50$)، حجم نمونه پایه برابر $n = 64$ بیمار در هر بازو و مجموعاً $N = 128$ بیمار محاسبه می‌گردد (با لحاظ ۱۰٪ ریزش احتمالی، حدود ۷۱ بیمار در هر گروه و جمعاً ۱۴۲ بیمار غربالگری می‌شود)."
+                    "محاسبه حجم نمونه بر اساس فرمول مقایسه دو گروه موازی در کارآزمایی بالینی (Chow et al.) با تکیه بر حداقل تفاوت معنادار بالینی (MCID) انجام می‌پذیرد:\n\n"
+                    r"$$n = \frac{2(Z_{1-\alpha/2} + Z_{1-\beta})^2 \cdot \sigma^2}{\Delta^2}$$"
+                    "\n\nوضعیت محاسبه: `SAMPLE_SIZE_REQUIRES_INPUT` (مستلزم ثبت اندازه اثر یا نسبت‌های پایه و نرخ ریزش در `BIOSTATS_REPORT.json`)."
                 )
             elif is_in_vitro:
                 sec_22 = (
-                    "تعیین حجم نمونه در این مطالعه سلولی بر مبنای راهنماهای بین‌المللی بازتولیدپذیری آزمایشگاهی NIH (NIH Notice NOT-OD-15-103)، "
-                    "معادله تخصیص منابع فستینگ و مید (Mead's Resource Equation; Festing, 2006) و محاسبه مستقل توان آنالیز واریانس فاکتوریل صورت پذیرفته است:\n\n"
-                    r"$$E = N - B - T$$"
-                    "\n\nدر این رابطه، $N$ کل واحدهای تجربی مستقل در ماتریس آزمون فاکتوریل ($N = 10 \\times 3 = 30$ با احتساب ۱ گروه کنترل حلال، ۴ سطح دوز مرجع تک‌دارویی و ۵ ترکیب با نسبت ثابت هم‌توان)، "
-                    "$B$ درجات آزادی اثر بلوک‌بندی آزمایشگاهی ($B = k_{blocks} - 1 = 3 - 1 = 2$ به ازای ۳ روز کاری مستقل) و $T$ درجات آزادی کل شرایط تیماری ($T = 10 - 1 = 9$) است. "
-                    "بر این اساس، درجات آزادی خطای آزمون به صورت $E = 30 - 2 - 9 = 19$ محاسبه می‌شود که دقیقاً در محدوده بهینه استاندارد بین‌المللی ($10 \\le E \\le 20$) قرار دارد.\n\n"
-                    "▪ **محاسبه مستقل توان آماری (Statistical Power Analysis):**\n"
-                    r"توان آماری به صورت مستقل بر پایه آزمون تحلیل واریانس دوطرفه فاکتوریل در نرم‌افزار G*Power محاسبه شده است: برای سنجش کنتراست اصلی برهم‌کنش ($df_{effect} = 1, df_{error} = 19$) با اندازه اثر هدف ($f = 0.58$، $\lambda = N \cdot f^2 = 10.1$)، $\alpha = 0.05$ و $N = 30$ (شامل $n = 3$ Biological Replicates — جهت پیشگیری از خطای تکرار کاذب / Pseudo-Replication)، توان آماری دقیق آزمون به ۸۵.۲ درصد ($1 - \beta = 0.852 > 0.80$) می‌رسد."
+                    "تعیین حجم نمونه در این مطالعه سلولی بر مبنای معادله تخصیص منابع مید (Mead's Resource Equation; Festing, 2006) و تحلیل واقعی توان آنالیز واریانس (F-test ANOVA) انجام می‌پذیرد:\n\n"
+                    r"$$E = (N - 1) - B - (T - 1), \quad 10 \le E \le 20$$"
+                    "\n\nوضعیت محاسبه: `SAMPLE_SIZE_REQUIRES_INPUT` (مستلزم ثبت تعداد گروه‌های آزمایشی، تکرارهای بیولوژیک و اندازه اثر $f$ در `BIOSTATS_REPORT.json`)."
                 )
             else:
                 sec_22 = (
@@ -1575,12 +1575,28 @@ class ProposalGenerator:
             if cp_sec27:
                 sec_27 = cp_sec27
             else:
+                _bio_cv = (data.get("biostats_report") or {}).get("computed_values") or {}
+                _n_final = _bio_cv.get("final_n") or _bio_cv.get("total_n")
+                _n_arm = _bio_cv.get("per_arm_n")
+                _n_label = f"($n = {_n_final}$)" if _n_final else "(مطابق حجم نمونه محاسبه‌شده در بخش ۲۲ (BIOSTATS_REPORT.json))"
+                _arm_label = (
+                    f"($n = {_n_arm}$ در هر بازو، مجموعاً $N = {_n_final}$)"
+                    if (_n_arm and _n_final)
+                    else _n_label
+                )
                 if is_health_sys:
                     sec_27 = (
                         "۱. بومی‌سازی و اعتبارسنجی ابزار سنجش هزینه‌های سلامت (WHO WHS و NHA).\n"
-                        "۲. اجرای نمونه‌گیری تصادفی خوشه‌ای چندمرحله‌ای در مراکز درمانی منتخب ($n = 642$).\n"
+                        f"۲. اجرای نمونه‌گیری تصادفی خوشه‌ای چندمرحله‌ای در مراکز درمانی منتخب {_n_label}.\n"
                         "۳. انجام مصاحبه‌های ساختارمند و تطبیق صورتحساب‌ها با سامانه HIS.\n"
                         "۴. مدلسازی اقتصاد سلامت در Stata/R، محاسبه CHE، OOP و منحنی کاکوانی."
+                    )
+                elif is_narrative_review:
+                    sec_27 = (
+                        "۱. تدوین و ثبت پروتکل مرور روایتی ساختاریافته مطابق چک‌لیست SANRA 2019.\n"
+                        "۲. جستجوی هدفمند در پایگاه‌های PubMed، Europe PMC و Scopus و غربالگری متون مرتبط.\n"
+                        "۳. ارزیابی کیفیت و سنتز متوازن شواهد موافق و متعارض در حوزه‌های بالینی و روش‌شناختی.\n"
+                        "۴. تدوین گزارش نهایی و تبیین شکاف‌های دانشی و مسیرهای پژوهشی آتی."
                     )
                 elif is_review:
                     sec_27 = (
@@ -1591,29 +1607,29 @@ class ProposalGenerator:
                     )
                 elif is_usability:
                     sec_27 = (
-                        "۱. طراحی سناریوهای بالینی استاندارد و اجرای ارزیابی اکتشافی نیلسن ($n = 5$..$10$ خبره).\n"
-                        "۲. اجرای آزمون تکلیف‌محور کاربران نهایی با پروتکل Think-Aloud و تکمیل مقیاس SUS ($n \\ge 30$).\n"
+                        "۱. طراحی سناریوهای بالینی استاندارد و اجرای ارزیابی اکتشافی نیلسن.\n"
+                        f"۲. اجرای آزمون تکلیف‌محور کاربران نهایی با پروتکل Think-Aloud و تکمیل مقیاس SUS {_n_label}.\n"
                         "۳. تحلیل نمره SUS، نرخ موفقیت و اولویت‌بندی اصلاحات رابط کاربری."
                     )
                 elif is_diagnostic:
                     sec_27 = (
-                        "۱. طراحی پروتکل منطبق بر STARD 2015 و ورود متوالی بیماران مشکوک ($n = 727$).\n"
+                        f"۱. طراحی پروتکل منطبق بر STARD 2015 و ورود متوالی بیماران مشکوک {_n_label}.\n"
                         "۲. اجرای مستقل و کور آزمون شاخص و استاندارد طلایی مرجع.\n"
                         "۳. ترسیم جدول ۲×۲، منحنی ROC و تعیین نقطه برش بهینه با شاخص یودن."
                     )
                 elif is_epidemiol:
                     sec_27 = (
-                        "۱. تدوین و اعتبارسنجی چک‌لیست منطبق با راهنمای STROBE و نمونه‌گیری تصادفی ($n = 428$).\n"
+                        f"۱. تدوین و اعتبارسنجی چک‌لیست منطبق با راهنمای STROBE و نمونه‌گیری تصادفی {_n_label}.\n"
                         "۲. گردآوری داده‌های دموگرافیک و پیامد و برازش رگرسیون لجستیک چندمتغیره (AOR)."
                     )
                 elif is_clinical:
                     sec_27 = (
-                        "۱. اخذ کد اخلاق و پیش‌ثبت در IRCT و غربالگری بیماران ($n = 64$ در هر بازو، مجموعاً $N = 128$).\n"
+                        f"۱. اخذ کد اخلاق و پیش‌ثبت در IRCT و غربالگری بیماران {_arm_label}.\n"
                         "۲. تخصیص تصادفی و کورسازی بازوها، پیگیری بالینی و تحلیل آماری Intention-to-Treat (ITT)."
                     )
                 elif is_in_vivo:
                     sec_27 = (
-                        "۱. سازگاری ۷ روزه حیوانات و تخصیص تصادفی به گروه‌های آزمایشی (هر گروه ۶ سر، $N = 24$).\n"
+                        f"۱. سازگاری ۷ روزه حیوانات و تخصیص تصادفی به گروه‌های آزمایشی {_n_label}.\n"
                         "۲. اعمال دوزینگ استاندارد بر پایه mg/kg، پایش نقاط پایانی انسانی و ارزیابی بافت‌شناسی."
                     )
                 elif is_in_vitro:
@@ -1635,24 +1651,71 @@ class ProposalGenerator:
         ref_lines = []
         for idx, s in enumerate(studies[:25], 1):
             cnum = s.get("citation_number", idx)
-            authors = s.get("authors", [])
-            auth_str = ", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")
-            title = s.get("title", "")
-            journal = s.get("journal", "")
-            year = s.get("year", "")
-            doi = s.get("doi", "")
-            pmid = s.get("pmid", "")
-            entry = f"[{cnum}] {auth_str}. {title}. *{journal}*. {year}."
-            if doi: entry += f" DOI: https://doi.org/{doi}"
-            if pmid: entry += f" PMID: {pmid}"
-            ref_lines.append(entry)
+            ref_lines.append(cls._format_vancouver_ref(cnum, s))
         ref_text = "\n\n".join(ref_lines) if ref_lines else "فهرست منابع به شیوه استاندارد ونکوور تنظیم گردیده است."
         md_parts.append("## ۲۸. منابعی که استفاده شد (انگلیسی یا فارسی)\n" + ref_text)
 
         return "\n\n".join(md_parts)
 
+    @staticmethod
+    def _to_sentence_case(title: str) -> str:
+        t = str(title or "").strip().rstrip(".")
+        if not t:
+            return ""
+        words = t.split()
+        out = []
+        for i, w in enumerate(words):
+            if i == 0:
+                out.append(w[0].upper() + w[1:].lower() if len(w) > 1 else w.upper())
+            elif w.isupper() and len(w) >= 2:
+                out.append(w)
+            else:
+                out.append(w.lower())
+        return " ".join(out)
+
     @classmethod
-    def generate_and_save(cls, data: Dict[str, Any], md_path: str, docx_path: str, format: str = "auto") -> Dict[str, Any]:
+    def _format_vancouver_ref(cls, cnum: int, s: Dict[str, Any]) -> str:
+        authors = s.get("authors") or []
+        if isinstance(authors, str):
+            authors = [a.strip() for a in authors.split(",") if a.strip()]
+        if len(authors) > 6:
+            auth_str = ", ".join(authors[:6]) + ", et al."
+        elif authors:
+            auth_str = ", ".join(authors)
+        else:
+            auth_str = "Unknown Author"
+        title = cls._to_sentence_case(s.get("title", ""))
+        journal = str(s.get("journal", "") or "").strip()
+        year = str(s.get("year", "") or "").strip()
+        vol = str(s.get("volume", "") or "").strip()
+        issue = str(s.get("issue", "") or "").strip()
+        pages = str(s.get("pages", "") or "").strip()
+        doi = str(s.get("doi", "") or "").strip()
+        pmid = str(s.get("pmid", "") or "").strip()
+
+        loc = year
+        if vol:
+            loc += f";{vol}"
+            if issue:
+                loc += f"({issue})"
+        if pages:
+            loc += f":{pages}"
+        entry = f"[{cnum}] {auth_str}. {title}. *{journal}*. {loc}."
+        if doi:
+            entry += f" doi:{doi}"
+        if pmid:
+            entry += f" PMID: {pmid}"
+        return entry
+
+    @classmethod
+    def generate_and_save(
+        cls,
+        data: Dict[str, Any],
+        md_path: str,
+        docx_path: str,
+        format: str = "auto",
+        enable_legacy_regex_remediation: bool = False,
+    ) -> Dict[str, Any]:
         """Generates proposal, validates readiness & structure, and builds DOCX."""
         # 1. Master Readiness Gate Check (v11.1 Prerequisite Gate)
         # Ensure studies/references are authenticated fail-closed
@@ -1684,17 +1747,43 @@ class ProposalGenerator:
             pass
 
         # 3.5 Apply CitationTracker Document-Level Monotonic Vancouver Re-indexing
-        try:
+        citation_tracker_errors = []
+        if data.get("studies"):
             from citation_tracker import CitationTracker
             tracker = CitationTracker()
+            uses_r_keys = bool(re.search(r'\[R\d+\]', md_content))
             for idx, s in enumerate(data.get("studies", [])[:25], 1):
-                ckey = s.get("citation_id") or s.get("pmid") or f"ref_{idx}"
-                tracker.register_reference(str(ckey), s)
-            reindex_res = tracker.reindex_document(md_content, bibliography=tracker._registered_references)
-            if reindex_res and reindex_res.rewritten_text:
-                md_content = reindex_res.rewritten_text
-        except Exception:
-            pass
+                if uses_r_keys and s.get("citation_id"):
+                    ckey = str(s["citation_id"])
+                else:
+                    ckey = str(s.get("citation_number") or idx)
+                tracker.register_reference(ckey, s)
+            sec28_marker = "## ۲۸."
+            if sec28_marker in md_content:
+                body_part, _ = md_content.split(sec28_marker, 1)
+            else:
+                body_part = md_content
+            reindex_res = tracker.reindex_document(body_part, bibliography=tracker._registered_references)
+            if reindex_res:
+                _errs = getattr(reindex_res, "validation_errors", None) or getattr(reindex_res, "errors", None) or []
+                if _errs:
+                    citation_tracker_errors.extend(_errs)
+                rewritten_body = reindex_res.rewritten_text or body_part
+                if reindex_res.reordered_bibliography:
+                    rebuilt_refs = [
+                        cls._format_vancouver_ref(
+                            item.get("citation_number") or item.get("new_number") or idx_r,
+                            item.get("metadata") if isinstance(item.get("metadata"), dict) else item,
+                        )
+                        for idx_r, item in enumerate(reindex_res.reordered_bibliography, 1)
+                    ]
+                    md_content = (
+                        rewritten_body.rstrip()
+                        + "\n\n## ۲۸. منابعی که استفاده شد (انگلیسی یا فارسی)\n"
+                        + "\n\n".join(rebuilt_refs)
+                    )
+                else:
+                    md_content = rewritten_body + ("\n\n" + sec28_marker + md_content.split(sec28_marker, 1)[1] if sec28_marker in md_content else "")
 
         # 3.7 Apply Scientific Academic Humanizer & Persian Typography Linter
         humanizer_report = None
@@ -1730,13 +1819,18 @@ class ProposalGenerator:
         with open(md_path, "w", encoding="utf-8") as f:
             f.write(md_content)
         
-        # Conduct Mock Grant Review Study Section & Closed-Loop Iterative Remediation Engine
+        # Conduct Mock Grant Review Study Section & Optional Legacy Remediation Engine
         review_dir = os.path.dirname(os.path.abspath(md_path))
-        review_result = MockGrantReviewPanel.conduct_panel_review(md_content, data)
+        review_result = MockGrantReviewPanel.conduct_panel_review(
+            md_content,
+            data,
+            include_legacy_egm=bool(data.get("include_legacy_egm", False)),
+        )
         remediation_res = None
         
-        # If panel requires revision, run closed-loop iterative surgical remediation (up to DEFAULT_MAX_ITERATIONS=8 rounds)
-        if review_result.funding_verdict != "APPROVED_FUNDABLE" or review_result.critical_flaws_count > 0:
+        if enable_legacy_regex_remediation and (
+            review_result.funding_verdict != "APPROVED_FUNDABLE" or review_result.critical_flaws_count > 0
+        ):
             remediation_res = IterativeRemediationEngine.remediate_proposal(
                 md_content=md_content,
                 proposal_data=data,
@@ -1745,7 +1839,15 @@ class ProposalGenerator:
             )
             md_content = remediation_res["final_markdown"]
             review_result = remediation_res["final_review"]
-            # Overwrite markdown file with converged patched text
+            # Always re-run typography linter, sanitization gate, and citation validation after legacy remediation
+            try:
+                from persian_medical_typography_linter import PersianMedicalTypographyLinter
+                md_content = PersianMedicalTypographyLinter().format_text(md_content)
+            except Exception:
+                pass
+            scan_post = FinalTextSanitizationGate.scan_text(md_content)
+            if not scan_post["is_clean"]:
+                md_content = FinalTextSanitizationGate.sanitize_text(md_content)
             with open(md_path, "w", encoding="utf-8") as f:
                 f.write(md_content)
 

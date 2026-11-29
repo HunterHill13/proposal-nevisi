@@ -85,10 +85,10 @@ class TestV121MultiDomainPolymorphism(unittest.TestCase):
         self.assertEqual(res.coherence_score, 1.0)
 
         sec22 = res.formatted_sections_fa[22]
-        self.assertIn("Cochran's Formula", res.sample_size_biostatistics["sample_size_formula_name"])
-        self.assertIn("فرمول کوکران", sec22)
-        self.assertIn("DEFF = 1.5", sec22)
-        self.assertIn("642", sec22)
+        self.assertIn("کوکران", res.sample_size_biostatistics["sample_size_formula_name"])
+        self.assertIn("کوکران", sec22)
+        self.assertIn("SAMPLE_SIZE_REQUIRES_INPUT", sec22)
+        self.assertNotIn("642", sec22)
         self.assertNotIn("Mead's Resource Equation", sec22)
         self.assertNotIn("n = 3 Biological Replicates", sec22)
 
@@ -208,8 +208,8 @@ class TestV121MultiDomainPolymorphism(unittest.TestCase):
             md_content = CompliantProposalGenerator.assemble_pajooheshyar_28(data)
             self.assertIn("## ۲۲. حجم نمونه و روش محاسبه آن", md_content)
             self.assertIn("فرمول کوکران", md_content)
-            self.assertIn("DEFF = 1.5", md_content)
-            self.assertIn("642", md_content)
+            self.assertIn("SAMPLE_SIZE_REQUIRES_INPUT", md_content)
+            self.assertNotIn("642", md_content)
             self.assertNotIn("Mead's Resource Equation", md_content)
 
             self.assertIn("## ۲۳. روش تجزیه و تحلیل داده", md_content)
@@ -268,8 +268,7 @@ class TestV121MultiDomainPolymorphism(unittest.TestCase):
             with open(os.path.join(tmpdir, "proposal.md"), "r", encoding="utf-8") as f:
                 md_text = f.read()
 
-            self.assertIn("فرمول کوکران", md_text)
-            self.assertIn("642", md_text)
+            self.assertIn("کوکران", md_text)
             self.assertIn("رگرسیون لجستیک چندمتغیره", md_text)
             self.assertNotIn("CompuSyn", md_text)
             self.assertNotIn("سنجش زیست‌پذیری با آزمون متابولیک (MTT)", md_text)
@@ -290,7 +289,8 @@ class TestV121MultiDomainPolymorphism(unittest.TestCase):
         sec22 = res.formatted_sections_fa[22]
         self.assertIn("Buderer", res.sample_size_biostatistics["sample_size_formula_name"])
         self.assertIn("بودرر", sec22)
-        self.assertTrue("727" in sec22 or "۷۲۷" in sec22)
+        self.assertIn("SAMPLE_SIZE_REQUIRES_INPUT", sec22)
+        self.assertNotIn("727", sec22)
         self.assertNotIn("Mead's Resource Equation", sec22)
 
         sec23 = res.formatted_sections_fa[23]
@@ -342,7 +342,7 @@ class TestV121MultiDomainPolymorphism(unittest.TestCase):
         self.assertEqual(res.archetype, "IN_VIVO_ANIMAL_MODEL")
         sec22 = res.formatted_sections_fa[22]
         self.assertIn("فستینگ", sec22)
-        self.assertIn("E = N - B - T", sec22)
+        self.assertIn("E = (N - 1) - B - (T - 1)", sec22)
 
         sec23 = res.formatted_sections_fa[23]
         self.assertIn("Repeated Measures Two-Way ANOVA", sec23)

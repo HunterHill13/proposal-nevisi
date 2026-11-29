@@ -155,8 +155,25 @@ class MultiDimensionalQAGate:
         gates = {}
 
         # 1. Research Gate
+        allowed_frameworks = {
+            "PICO",
+            "PECO",
+            "DIAGNOSTIC",
+            "DIAGNOSTIC_ACCURACY_AND_BIOMARKER",
+            "PROGNOSTIC",
+            "MECHANISTIC",
+            "EXPERIMENTAL_IN_VITRO",
+            "EXPERIMENTAL_ANIMAL",
+            "SCOPING_REVIEW",
+            "NARRATIVE_REVIEW",
+            "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
+            "USABILITY_AND_DIGITAL_HEALTH",
+            "CLINICAL_RCT",
+            "CLINICAL_TRIAL",
+            "EPIDEMIOLOGICAL_OBSERVATIONAL",
+        }
         res_pass = (
-            research_model.get("framework") in ["PICO", "PECO", "DIAGNOSTIC", "PROGNOSTIC", "MECHANISTIC", "EXPERIMENTAL_IN_VITRO", "EXPERIMENTAL_ANIMAL"]
+            research_model.get("framework") in allowed_frameworks
             and len(research_model.get("interventions_or_exposures", [])) > 0
             and len(research_model.get("primary_outcomes", [])) > 0
         )

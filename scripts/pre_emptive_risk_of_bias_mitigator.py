@@ -75,29 +75,9 @@ class PreEmptiveRiskOfBiasMitigator:
 
     @classmethod
     def parse_sections(cls, proposal_input: Any) -> Dict[int, str]:
-        """Parses markdown text or dict into a normalized 1-28 section map."""
-        sections_map: Dict[int, str] = {}
-        if isinstance(proposal_input, dict):
-            for k, v in proposal_input.items():
-                if isinstance(k, int) and 1 <= k <= 28:
-                    sections_map[k] = str(v)
-                elif isinstance(k, str):
-                    m = re.match(r'^(?:##\s*)?(\d+)', k.strip())
-                    if m:
-                        sec_num = int(m.group(1))
-                        if 1 <= sec_num <= 28:
-                            sections_map[sec_num] = str(v)
-            if len(sections_map) >= 14:
-                return sections_map
-
-        text = str(proposal_input)
-        pattern = r'(?m)^##\s+(\d+)\.\s*([^\n]+)'
-        matches = list(re.finditer(pattern, text))
-        for i, match in enumerate(matches):
-            sec_num = int(match.group(1))
-            start_pos = match.end()
-            end_pos = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-            sections_map[sec_num] = text[start_pos:end_pos].strip()
+        """Parses markdown text or dict into a normalized 1-28 section map via core_policies SSOT."""
+        from core_policies import parse_proposal_sections
+        sections_map = parse_proposal_sections(proposal_input)
 
         # Fallback for 14-section legacy proposals
         if sections_map and max(sections_map.keys()) <= 14:
@@ -114,54 +94,11 @@ class PreEmptiveRiskOfBiasMitigator:
     # DOMAIN EVALUATORS (Cochrane RoB-2 & SYRCLE Standards)
     # =========================================================================
 
-
     @classmethod
     def detect_study_family(cls, sections: Dict[int, str], context: Optional[Dict[str, Any]] = None) -> str:
-        """Detects the study family from context or sections for adaptive RoB auditing."""
-        if context:
-            sf = context.get("study_family") or context.get("framework")
-            if sf:
-                sf_lower = str(sf).lower()
-                if any(k in sf_lower for k in ["scoping", "prisma-scr", "prisma_scr", "jbi", "evidence_synthesis"]):
-                    return "scoping_review"
-                if any(k in sf_lower for k in ["usability", "heuristic", "nielsen", "digital_health"]) or re.search(r'\bsus\b', sf_lower):
-                    return "usability"
-                if any(k in sf_lower for k in ["diagnostic", "biomarker", "stard", "quadas"]):
-                    return "diagnostic"
-                if any(k in sf_lower for k in ["health_system", "health_policy", "health_econom", "che", "oop"]):
-                    return "health_systems"
-                if any(k in sf_lower for k in ["epidemiolog", "observational", "strobe", "cross-sectional", "cohort"]):
-                    return "epidemiological"
-                if any(k in sf_lower for k in ["clinical", "rct", "consort", "trial"]):
-                    return "clinical_rct"
-                if any(k in sf_lower for k in ["animal", "in_vivo", "arrive"]):
-                    return "in_vivo"
-                if any(k in sf_lower for k in ["in_vitro", "cellular", "cell", "gccp"]):
-                    return "in_vitro"
-
-        s14 = sections.get(14, "").lower()
-        s13 = sections.get(13, "").lower()
-        s15 = sections.get(15, "").lower()
-        s1 = sections.get(1, "").lower()
-        combined = f"{s1} {s14} {s13} {s15}"
-
-        if any(k in combined for k in ["مرور دامنه‌ای", "مرور حیطه‌ای", "مرور نظام‌مند", "scoping review", "prisma-scr", "jbi", "evidence synthesis", "مرور متون"]):
-            return "scoping_review"
-        if any(k in combined for k in ["کاربردپذیری", "ارزیابی اکتشافی", "نیلسن", "تفکر با صدای بلند"]) or re.search(r'\b(?:usability|heuristic|nielsen|sus|ueq|think-aloud)\b', combined):
-            return "usability"
-        if any(k in combined for k in ["تشخیصی", "diagnostic", "quadas", "stard", "roc", "حساسیت و ویژگی"]):
-            return "diagnostic"
-        if any(k in combined for k in ["هزینه", "کمرشکن", "نظام سلامت", "اقتصاد سلامت", "che", "oop", "بیمه"]):
-            return "health_systems"
-        if any(k in combined for k in ["مقطعی", "کوهورت", "مورد-شاهدی", "همه‌گیرشناسی", "strobe", "شیوع"]):
-            return "epidemiological"
-        if any(k in combined for k in ["کارآزمایی بالینی", "clinical trial", "rct", "consort", "بیماران"]):
-            return "clinical_rct"
-        if any(k in combined for k in ["کشت سلول", "رده سلولی", "in vitro", "برون‌تن", "cell line", "cell culture"]):
-            return "in_vitro"
-        if any(k in combined for k in ["حیوان", "موش", "رت", "in vivo", "animal", "arrive"]):
-            return "in_vivo"
-        return "in_vitro"
+        """Detects the study family via core_policies.classify_study_archetype (fail-closed)."""
+        from core_policies import classify_study_archetype
+        return classify_study_archetype(context or {}, sections)
 
     @classmethod
     def evaluate_selection_bias(
@@ -174,8 +111,8 @@ class PreEmptiveRiskOfBiasMitigator:
         strengths = []
         vulnerabilities = []
 
-        # 0. Scoping Review & Evidence Synthesis Archetype (PRISMA-ScR / JBI Eligibility & Coverage)
-        if study_family == "scoping_review":
+        # 0. Scoping Review / Narrative Review Archetype
+        if study_family in ("scoping_review", "narrative_review"):
             has_multi_db = any(t in methods_text for t in ["pubmed", "scopus", "web of science", "embase", "پابمد", "اسکوپوس", "پایگاه"])
             has_elig = len(sections.get(17, "")) >= 30 or any(t in methods_text for t in ["pcc", "واجد شرایط", "inclusion", "معیار ورود"])
             if has_multi_db and has_elig:
@@ -299,6 +236,24 @@ class PreEmptiveRiskOfBiasMitigator:
         strengths = []
         vulnerabilities = []
 
+        if study_family == "narrative_review":
+            has_sanra = any(t in methods_text for t in ["sanra", "جستجو", "کلیدواژه", "pubmed", "scopus", "سنتز", "پروتکل"])
+            if has_sanra:
+                risk = "LOW_RISK"
+                strengths.append("استراتژی جستجوی ساختاریافته و منطق سنتز روایتی منطبق بر استاندارد SANRA تدوین شده است.")
+            else:
+                risk = "SOME_CONCERNS"
+                vulnerabilities.append("شفاف‌سازی کلیدواژه‌ها و بازه جستجو در مرور روایتی (SANRA) توصیه می‌شود.")
+            return BiasDomainEvaluation(
+                domain_id="DOMAIN_2_PERFORMANCE_BIAS",
+                domain_title_fa="سوگیری اجرای جستجو و سنتز روایتی (SANRA Search Conduct)",
+                domain_title_en="Performance Bias: Structured Literature Search & SANRA Conduct",
+                risk_level=risk,
+                strengths=strengths,
+                vulnerabilities=vulnerabilities,
+                remediation_fa="درج استراتژی جستجو و کلیدواژه‌های همسان منطبق بر SANRA در بخش ۱۳ و ۲۷ توصیه می‌شود."
+            )
+
         if study_family == "scoping_review":
             has_proto = any(t in methods_text for t in ["پروتکل", "jbi", "prisma", "فرم", "چارتینگ", "charting", "جستجو", "کلیدواژه"])
             if has_proto:
@@ -405,6 +360,24 @@ class PreEmptiveRiskOfBiasMitigator:
         methods_text = f"{sections.get(13, '')} {sections.get(19, '')} {sections.get(20, '')} {sections.get(27, '')}".lower()
         strengths = []
         vulnerabilities = []
+
+        if study_family == "narrative_review":
+            has_eval = any(t in methods_text for t in ["sanra", "نقادانه", "ارزیابی", "مقایسه", "شواهد", "شواهد متناقض", "همگرایی"])
+            if has_eval:
+                risk = "LOW_RISK"
+                strengths.append("ارزیابی نقادانه متون و مقایسه همگرایی و تعارض شواهد در سنتز روایتی پیش‌بینی شده است.")
+            else:
+                risk = "SOME_CONCERNS"
+                vulnerabilities.append("تصریح معیارهای ارزیابی نقادانه و گزارش شواهد متعارض منطبق بر SANRA توصیه می‌شود.")
+            return BiasDomainEvaluation(
+                domain_id="DOMAIN_3_DETECTION_BIAS",
+                domain_title_fa="سوگیری ارزیابی نقادانه و تفسیر شواهد (SANRA Appraisal Bias)",
+                domain_title_en="Detection Bias: Balanced Narrative Appraisal & Evidence Synthesis",
+                risk_level=risk,
+                strengths=strengths,
+                vulnerabilities=vulnerabilities,
+                remediation_fa="درج معیارهای ارزیابی کیفیت و مقایسه شواهد موافق و مخالف در بخش ۱۹ و ۲۷ توصیه می‌شود."
+            )
 
         if study_family == "scoping_review":
             has_dual = any(t in methods_text for t in ["دو داور", "دو پژوهشگر", "مستقل", "داور سوم", "چارتینگ", "charting", "کاپا", "kappa"])
@@ -513,6 +486,24 @@ class PreEmptiveRiskOfBiasMitigator:
         s23 = sections.get(23, "").lower()
         strengths = []
         vulnerabilities = []
+
+        if study_family == "narrative_review":
+            has_excl = len(s18) >= 25 or any(t in s18 for t in ["خروج", "مقالات", "حذف", "زبان", "تکراری", "نامرتبط"])
+            if has_excl:
+                risk = "LOW_RISK"
+                strengths.append("معیارهای خروج متون و حدود پوشش زمانی/موضوعی در مرور روایتی شفاف‌سازی شده است.")
+            else:
+                risk = "SOME_CONCERNS"
+                vulnerabilities.append("تعریف صریح معیارهای خروج متون نامرتبط در بخش ۱۸ توصیه می‌شود.")
+            return BiasDomainEvaluation(
+                domain_id="DOMAIN_4_ATTRITION_BIAS",
+                domain_title_fa="سوگیری انتخاب و حذف متون در مرور روایتی (SANRA Literature Scope)",
+                domain_title_en="Attrition Bias: Transparent Literature Inclusion/Exclusion Scope",
+                risk_level=risk,
+                strengths=strengths,
+                vulnerabilities=vulnerabilities,
+                remediation_fa="قید معیارهای خروج مقالات نامرتبط و تکراری در بخش ۱۸ توصیه می‌شود."
+            )
 
         if study_family == "scoping_review":
             has_excl = len(s18) >= 40 or any(t in s18 for t in ["خروج", "مقالات", "حذف", "عدم دسترسی", "زبان", "تکراری"])
@@ -686,6 +677,7 @@ class PreEmptiveRiskOfBiasMitigator:
             "epidemiological": "STROBE / Newcastle-Ottawa",
             "health_systems": "STROBE / CHEERS-WHO",
             "scoping_review": "PRISMA-ScR / JBI Evidence Synthesis",
+            "narrative_review": "SANRA 2019 Narrative Review Quality Scale",
             "usability": "Nielsen-Landauer / SUS Quality Framework",
         }
         fw_label = framework_labels.get(sf, "Adapted Risk of Bias Standard")

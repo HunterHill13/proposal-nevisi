@@ -144,32 +144,9 @@ class MockGrantReviewPanel:
 
     @classmethod
     def parse_proposal_sections(cls, proposal_input: Any) -> Dict[int, str]:
-        """Parses a markdown string or dictionary into a normalized section map."""
-        sections_map: Dict[int, str] = {}
-        if isinstance(proposal_input, dict):
-            # Already mapped by section number or title
-            for k, v in proposal_input.items():
-                if isinstance(k, int) and 1 <= k <= 28:
-                    sections_map[k] = str(v)
-                elif isinstance(k, str):
-                    m = re.match(r'^(?:##\s*)?(\d+)', k.strip())
-                    if m:
-                        sec_num = int(m.group(1))
-                        if 1 <= sec_num <= 28:
-                            sections_map[sec_num] = str(v)
-            if len(sections_map) >= 14:
-                return sections_map
-
-        text = str(proposal_input)
-        pattern = r'(?m)^##\s+(\d+)\.\s*([^\n]+)'
-        matches = list(re.finditer(pattern, text))
-        
-        for i, match in enumerate(matches):
-            sec_num = int(match.group(1))
-            start_pos = match.end()
-            end_pos = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-            sec_body = text[start_pos:end_pos].strip()
-            sections_map[sec_num] = sec_body
+        """Parses a markdown string or dictionary into a normalized section map via core_policies SSOT."""
+        from core_policies import parse_proposal_sections as _ssot_parse
+        sections_map = _ssot_parse(proposal_input)
 
         # If 14-section proposal, map methodology subsections from Section 13
         if sections_map and max(sections_map.keys()) <= 14:
@@ -377,6 +354,38 @@ class MockGrantReviewPanel:
 
         drift_detected = (len(unaligned_aims_in_methods) > 0 or len(unaligned_aims_in_variables) > 0)
         
+        if not detected_aims:
+            # Dynamically extract bullet/numbered aim lines from Section 6 / Section 11
+            raw_aim_lines = [
+                ln.strip() for ln in (sections.get(6, "") + "\n" + sections.get(11, "")).splitlines()
+                if re.match(r"^(?:[-*•]|[0-9۰-۹]+[.)])\s+", ln.strip())
+            ]
+            if not raw_aim_lines:
+                return {
+                    "drift_detected": False,
+                    "detected_aim_domains": [],
+                    "unaligned_aims_in_methods": [],
+                    "unaligned_aims_in_variables": [],
+                    "alignment_score": None,
+                    "status": "AIM_EXTRACTION_EMPTY_REQUIRES_CHECK",
+                }
+            # Compute token overlap coverage between extracted aims and Section 13/22/23/27
+            stats_methods = f"{vars_text} {methods_text} {sections.get(22, '').lower()} {sections.get(23, '').lower()}"
+            uncovered_aims: List[str] = []
+            for idx, ln in enumerate(raw_aim_lines):
+                toks = [t for t in re.findall(r"[\w\u0600-\u06FF]{3,}", ln.lower()) if t not in {"تعیین", "بررسی", "مقایسه", "ارزیابی"}]
+                if toks and not any(t in stats_methods for t in toks):
+                    uncovered_aims.append(f"dynamic_aim_{idx+1}")
+            score_val = round(1.0 - (len(uncovered_aims) / max(len(raw_aim_lines), 1)), 2)
+            return {
+                "drift_detected": len(uncovered_aims) > 0,
+                "detected_aim_domains": [f"dynamic_aim_{i+1}" for i in range(len(raw_aim_lines))],
+                "unaligned_aims_in_methods": uncovered_aims,
+                "unaligned_aims_in_variables": [],
+                "alignment_score": score_val,
+                "status": "DYNAMIC_AIM_CHECK",
+            }
+
         return {
             "drift_detected": drift_detected,
             "detected_aim_domains": detected_aims,
@@ -424,9 +433,9 @@ class MockGrantReviewPanel:
         s11 = sections.get(11, "")
         s11_lower = s11.lower()
         has_var_roles = ("| مستقل |" in s11 or "متغیر مستقل" in s11) and ("| وابسته |" in s11 or "متغیر وابسته" in s11)
-        if not has_var_roles and study_family in ("scoping_review", "usability"):
+        if not has_var_roles and study_family in ("scoping_review", "narrative_review", "usability"):
             has_var_roles = (
-                any(k in s11_lower for k in ["مفهوم", "concept", "زمینه", "context", "جمعیت", "population", "کاربردپذیری", "مقیاس sus"])
+                any(k in s11_lower for k in ["مفهوم", "concept", "زمینه", "context", "جمعیت", "population", "کاربردپذیری", "مقیاس sus", "sanra", "محور", "شواهد", "مطالعه"])
                 and "|" in s11
             )
         if s11 and not has_var_roles:
@@ -437,7 +446,7 @@ class MockGrantReviewPanel:
 
         if "کنترل" in methods_text or "control" in methods_text or "شاهد" in methods_text:
             strengths.append("طراحی کنترل‌های متناسب در متدولوژی لحاظ شده است.")
-        elif study_family == "scoping_review" and any(k in methods_text for k in ["دو داور", "داور سوم", "چارتینگ", "معیار ورود", "pcc", "prisma", "jbi"]):
+        elif study_family in ("scoping_review", "narrative_review") and any(k in methods_text for k in ["دو داور", "دو پژوهشگر", "داور سوم", "چارتینگ", "معیار ورود", "pcc", "prisma", "jbi", "sanra", "سوگیری انتخاب"]):
             strengths.append("سازوکار دو داور مستقل، چارتینگ استاندارد و معیارهای ورود در پروتکل مرور دامنه‌ای لحاظ شده است.")
         elif study_family == "usability" and any(k in methods_text for k in ["سناریو", "تکلیف", "تفکر با صدای بلند", "نیلسن", "nielsen", "sus", "think-aloud"]):
             strengths.append("پروتکل سناریومحور یکسان، تفکر با صدای بلند و ابزار استاندارد کاربردپذیری لحاظ شده است.")
@@ -604,7 +613,7 @@ class MockGrantReviewPanel:
         # Section 25: Biosafety & Data Security
         s25 = sections.get(25, "")
         sf_r3 = classify_study_archetype(context or "", sections=sections) if classify_study_archetype else ""
-        is_non_lab_r3 = sf_r3 in ("scoping_review", "usability", "health_systems", "epidemiological", "diagnostic", "clinical_rct")
+        is_non_lab_r3 = sf_r3 in ("scoping_review", "narrative_review", "usability", "health_systems", "epidemiological", "diagnostic", "clinical_rct")
         has_data_sec = any(k in s25 for k in ["محرمانگی", "اطلاعات", "اخلاق", "ایمنی", "عدم مداخله", "مرور متون", "حفاظت داده", "رمزنگاری", "ناشناس", "کدگذاری"])
         if len(s25) >= 150 or (is_non_lab_r3 and (len(s25.strip()) >= 40 or has_data_sec)):
             strengths.append("نکات ایمنی، محرمانگی داده‌ها و حفاظت پروژه متناسب با ماهیت مطالعه رعایت شده است.")
@@ -651,7 +660,8 @@ class MockGrantReviewPanel:
     def conduct_panel_review(
         cls,
         proposal_input: Any,
-        proposal_context: Optional[Dict[str, Any]] = None
+        proposal_context: Optional[Dict[str, Any]] = None,
+        include_legacy_egm: bool = False,
     ) -> PanelReviewResult:
         """Conducts full Mock Study Section review across the 3 specialist reviewer agents."""
         sections = cls.parse_proposal_sections(proposal_input)
@@ -695,9 +705,9 @@ class MockGrantReviewPanel:
             "REVIEWER_3": r3.to_dict()
         }
 
-        # Tier 2: EGM 6-Persona Goldfish Swarm Academic Grant Study Section
+        # Tier 2: Legacy EGM 6-Persona Goldfish Swarm (disabled by default in v15.0 lean mode)
         egm_dict = None
-        if EGMStudySectionCoordinator:
+        if include_legacy_egm and EGMStudySectionCoordinator:
             try:
                 md_text = proposal_input if isinstance(proposal_input, str) else "\n".join([f"## {k}. {v}" for k, v in sections.items()])
                 egm_res = EGMStudySectionCoordinator.conduct_full_study_section_review(
@@ -763,7 +773,7 @@ class MockGrantReviewPanel:
             "",
             "## ۲. پایش انطباق معنایی بین‌بخشی (Inter-Section Semantic Drift)",
             f"- **وضعیت انطباق:** {'⚠️ انحراف شناسایی شد' if inter_section_drift.get('drift_detected') else '✅ ۱۰۰٪ منطبق بدون انحراف'}",
-            f"- **شاخص هماهنگی اهداف با متدها:** `{inter_section_drift.get('alignment_score', 1.0) * 100}%`",
+            f"- **شاخص هماهنگی اهداف با متدها:** `{'N/A (AIM_EXTRACTION_EMPTY_REQUIRES_CHECK)' if inter_section_drift.get('alignment_score') is None else str(inter_section_drift['alignment_score'] * 100) + '%'}`",
             f"- **حوزه‌های هدف شناسایی‌شده:** `{inter_section_drift.get('detected_aim_domains', [])}`",
         ]
 

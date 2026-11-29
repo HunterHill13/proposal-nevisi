@@ -249,7 +249,11 @@ class EpistemicRigorAuditor:
         findings = []
 
         if not contradictions:
-            if data.get("negative_findings_caveat") or data.get("negative_search_strategy"):
+            if (
+                data.get("negative_findings_caveat")
+                or data.get("negative_search_strategy")
+                or data.get("contradiction_status") == "NO_RELEVANT_CONTRADICTING_EVIDENCE_IDENTIFIED_WITHIN_SEARCH_BOUNDARY"
+            ):
                 findings.append("Zero contradictory studies retrieved; honest negative-findings caveat and search strategy documented.")
             else:
                 # Advisory deduction if zero contradictions and no negative search caveat documented

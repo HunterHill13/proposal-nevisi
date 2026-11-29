@@ -1,16 +1,16 @@
 # Proposal-Nevisi 🔬📄
-### Universal Evidence-Driven Medical Research, Cognitive Study Section Panel & Autonomous Proposal Pipeline (v14.3.7)
-### موتور خودکار و جامع پژوهش زیست‌پزشکی، هیئت داوران گرنت ۷ پرسونایی شناختی، جستجوی دومسیره ضدسوگیری، تزاروس ۱۲۴ عنوانی MeSH، ممیزی تطبیقی QUADAS-2/STROBE/PRISMA-ScR و تدوین پروپوزال‌های علوم پزشکی (نسخه ۱۴.۳.۷)
+### Universal Evidence-Driven Medical Research, 3-Layer Lean Verification & Autonomous Proposal Pipeline (v14.3.8)
+### موتور خودکار و جامع پژوهش زیست‌پزشکی، معماری ممیزی سه‌لایه چابک، جستجوی دومسیره ضدسوگیری، تزاروس ۱۲۲ عنوانی MeSH، ممیزی تطبیقی QUADAS-2/STROBE/PRISMA-ScR و تدوین پروپوزال‌های علوم پزشکی (نسخه ۱۴.۳.۸)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
-[![Version: 14.3.7](https://img.shields.io/badge/Version-14.3.7-blue.svg)](VERSION)
-[![Unified Tests: 600 Passed](https://img.shields.io/badge/Unified%20Tests-600%20Passed-success.svg)](#unified-multi-tier-test-harness)
+[![Version: 14.3.8](https://img.shields.io/badge/Version-14.3.8-blue.svg)](VERSION)
+[![Unified Tests: 620 Passed](https://img.shields.io/badge/Unified%20Tests-620%20Passed-success.svg)](#unified-multi-tier-test-harness)
 [![Master Release Gate: Passed](https://img.shields.io/badge/Master%20Gate-100%25%20Verified-success.svg)](#master-release-gate-43-criteria)
 [![Pajooheshyar 28 Sections Compliant](https://img.shields.io/badge/Pajooheshyar-28%20Sections%20Complete-teal.svg)](#layer-2-structural-compliance)
 [![Native OMML Equations](https://img.shields.io/badge/DOCX%20Math-Native%20OMML%20XML-purple.svg)](#layer-4-formatting--typesetting)
-[![Cognitive Study Section: 7 Personas](https://img.shields.io/badge/Cognitive%20Study%20Section-7%20Subagents-purple.svg)](#egm-powered-grant-study-section)
-[![MeSH Thesaurus: 124 Descriptors](https://img.shields.io/badge/MeSH%20Thesaurus-124%20Descriptors%20in%2019%20Branches-blue.svg)](#mesh-thesaurus-expansion)
+[![3-Layer Lean Audit](https://img.shields.io/badge/3--Layer%20Lean%20Audit-2%20Parallel%20Critics-purple.svg)](#egm-powered-grant-study-section)
+[![MeSH Thesaurus: 122 Descriptors](https://img.shields.io/badge/MeSH%20Thesaurus-122%20Descriptors%20in%208%20Categories-blue.svg)](#mesh-thesaurus-expansion)
 [![Zero Bias: Dual--Path Search](https://img.shields.io/badge/Zero%20Bias-Dual--Path%20Search%20%26%20Epistemic%20Caveat-darkgreen.svg)](#zero-bias-dual-path-search)
 [![Closed-Loop Critic-Refine](https://img.shields.io/badge/Closed--Loop-Iterative%20Remediation-orange.svg)](#iterative-remediation-engine)
 [![Author Manuscript Standard: Verified](https://img.shields.io/badge/Author%20Manuscript%20Standard-Zero%20AI%20Leakage-green.svg)](#scientific-academic-humanizer)
@@ -22,13 +22,13 @@
 ---
 
 <a name="english"></a>
-## English Documentation (v14.3.7)
+## English Documentation (v14.3.8)
 
-**Proposal-Nevisi (v14.3.7)** is an autonomous, publication-grade academic research proposal drafting framework and **Topic-Agnostic Medical Literature & Proposal Engine**. Built upon foundational architectures from AIPOCH (`aipoch/medical-research-skills`), K-Dense (`K-Dense-AI/claude-scientific-writer`), and the SciFact claim-evidence framework (AllenAI / Wadden et al.), **v14.3.7 integrates:**
+**Proposal-Nevisi (v14.3.8)** is an autonomous, publication-grade academic research proposal drafting framework and **Topic-Agnostic Medical Literature & Proposal Engine**. Built upon foundational architectures from AIPOCH (`aipoch/medical-research-skills`), K-Dense (`K-Dense-AI/claude-scientific-writer`), and the SciFact claim-evidence framework (AllenAI / Wadden et al.), **v14.3.8 integrates:**
 - **Zero-Bias Dual-Path Search & Symmetrical Block Inheritance:** Combines clinical 3-block `AND` queries with a complementary 2-block basic-science query + citation snowballing (`audit_boolean_set_inclusion`, `audit_dual_path_block_symmetry`), cross-database Scopus/WoS portability (`validate_cross_database_portability`), and proprietary-code bias checks.
-- **Expanded MeSH Thesaurus (124 descriptors across 19 branches):** Strictly capped at `<= 3` top-level `AND` blocks, plus Section 11 ↔ Section 13 query coverage verification.
+- **Expanded MeSH Thesaurus (123 entries / 122 unique descriptors across 8 categories):** Strictly capped at `<= 3` top-level `AND` blocks, plus Section 11 ↔ Section 13 query coverage verification.
 - **Full 7-Archetype Polymorphism (+ Usability):** Health Systems, Epidemiological, Clinical RCT, Animal In Vivo, Cell Culture In Vitro, Diagnostic Accuracy, Scoping Review (`PRISMA-ScR/JBI`), Narrative Review (`SANRA`), and Digital Health Usability (`Nielsen-Landauer/SUS`), with fail-closed `unknown` handling.
-- **7-Subagent Cognitive Grant Study Section + Zero-Context Auditor:** Evaluates significance, biostatistics, evidence entailment (including `Clause-Subject Binding` and age/pathogen/mechanistic precision), feasibility, ethics, academic style/voice, and SRO synthesis.
+- **3-Layer Lean Verification Architecture (`MAX_REVISION_ROUNDS = 2`):** Layer 1 zero-token Python gate (`deterministic_proposal_gate.py`) -> Layer 2 two parallel context-sliced zero-context critics (`scientific-methodology-critic`, `claim-evidence-entailment-auditor`) -> Layer 3 zero-token Python SRO aggregator (`sro_aggregator.py`) and surgical section patcher (`section_patcher.py`).
 - **Zero-Skip Post-Edit Hygiene Gates:** Deterministic checks for Vancouver monotonic order, `[1-3]` range compression, 6-author & Sentence-case formatting, uncited empirical claims, Section 11 type-unit/acronym linting, cross-section terminology consistency (`verify_cross_section_consistency.py`), temporal/structural parity, and intra-sentence phrase echo removal.
 - **Production Word Compiler (`docx_builder.py`):** Native OMML equations (`<m:oMath>`, `<m:f>`), non-presumptive dynamic cover metadata, word-safe truncation, inline backtick stripping, Latin-extended (`\u00C0-\u024F`) bidi token preservation, and explicit `<w:bidi w:val="0"/>` LTR isolation for Section 28 English references.
 
@@ -66,15 +66,15 @@ flowchart TD
         I --> J5["بخش ۲۷ و ۲۸: متدولوژی استاندارد اجرایی و منابع ونکوور با ارقام معتبر"]
     end
 
-    subgraph RemediationLoop ["۴. چرخه بسته داوری نمادین و اصلاح جراحی تا ۱۰ راند (Symbolic Critic-Refine Loop — Max 10 Rounds)"]
-        J1 & J2 & J3 & J4 & J5 --> R1["MockGrantReviewPanel (داوری ۳ داور تخصصی NIH 1-9)"]
-        R1 --> R2{"آیا نیاز به اصلاح دارد؟<br>(Flaws > 0 یا نمره > 2.0)"}
-        R2 -- "بله (نقص بحرانی یا ضعف ساختاری)" --> R3["IterativeRemediationEngine<br>• پچ جراحی تمام ۱۵+ نقص داوران ۱، ۲ و ۳<br>• اصلاح پیوسته تا سقف ۱۰ راند (DEFAULT_MAX_ITERATIONS=10)"]
+    subgraph RemediationLoop ["۴. چرخه بسته داوری ۳-لایه و اصلاح جراحی تا ۲ راند (3-Layer Lean Critique Loop — Max 2 Rounds)"]
+        J1 & J2 & J3 & J4 & J5 --> R1["Layer 1 Gate + 2 Sliced Critics + Python SRO (NIH 1-9)"]
+        R1 --> R2{"آیا نیاز به اصلاح دارد؟<br>(Blocker > 0 یا نمره > 2.0)"}
+        R2 -- "بله (نقص بحرانی یا ضعف ساختاری)" --> R3["Surgical Section Patcher<br>• پچ جراحی صرفاً بخش‌های معیوب<br>• اصلاح پیوسته تا سقف ۲ راند (MAX_REVISION_ROUNDS=2)"]
         R3 --> R1
         R2 -- "خیر (اجماع کامل نمادین)" --> DRAFT["تولید پیش‌نویس کامل ۲۸ بخشی<br>proposal.md"]
     end
 
-    subgraph Stage2 ["۵. مرحله دوم: ۲ ساب‌ایجنت ممیز پس از نگارش در حلقه بسته تا ۱۰ راند (Stage 2: Post-Draft Subagents)"]
+    subgraph Stage2 ["۵. مرحله دوم: ۲ داور ایزوله برش‌خورده در حلقه بسته تا ۲ راند (Stage 2: 2 Parallel Sliced Critics)"]
         DRAFT --> CIT["ساب‌ایجنت ۳: ممیز استنادات و اعداد (Citation & Claim-Span Verifier)<br>• تطبیق تک‌تک استنادات [n] در بخش ۲ و ۳ با چکیده واقعی منبع در بخش ۲۸<br>• کشف هرگونه خطای انتساب (Citation Drift) یا عدد فاقد پشتوانه"]
         DRAFT --> BLIND["ساب‌ایجنت ۴: داور کور گرنت (Post-Draft Blind Adversarial Reviewer)<br>• مطالعه خط‌به‌خط فایل واقعی proposal.md در تمام ۲۸ بخش<br>• ممیزی تطابق بیولوژیک، اپیدمیولوژیک و آماری بین بخش‌های ۶، ۱۱، ۱۳، ۱۹، ۲۲ و ۲۷"]
         CIT & BLIND --> BCHECK{"تایید هر دو ساب‌ایجنت ممیز؟<br>(0 خطای علمی / 0 خطای استنادی)"}
@@ -105,7 +105,7 @@ Version 13.0 incorporates Google's **Elephant-Goldfish Model (EGM)** into academ
   5. `grant-ethics-lay-advocate` (EGM Comprehension Lens): Validates Helsinki Declaration, informed consent, AES-256 data security, and layman comprehension.
   6. `grant-study-section-sro` (EGM Synthesizer Lens): Aggregates findings, normalizes issues into 🔴 Blocker, 🟡 Major, and 🟢 Nit, computes standardized NIH impact scores (1.0 to 9.0), and outputs `EGM_GRANT_STUDY_SECTION_REPORT.md` and `.json`.
 * **Two-Tier Hybrid Architecture:** Combines fast deterministic Python AST/regex linters (Tier 1: < 3 seconds) with deep cognitive subagent review (Tier 2).
-* **Closed-Loop 10-Iteration Remediation:** Recursively refines flawed drafts up to **10 full iterations** (`max_iterations = 10`) until consensus is achieved with zero critical flaws.
+* **Closed-Loop 2-Iteration Lean Remediation:** Recursively refines flawed drafts up to **2 surgical rounds** (`max_iterations = 2`, `MAX_REVISION_ROUNDS = 2`) until consensus is achieved with zero critical flaws.
 
 ---
 
@@ -272,7 +272,7 @@ The engine enforces 43 fail-closed release criteria before approving proposals:
 <a name="unified-multi-tier-test-harness"></a>
 ### Unified Multi-Tier Test Harness
 
-The engine includes 35 test suites (`test_*.py`) with **569 / 569 tests passing (100% Pass Rate)** verified dynamically via Python's `unittest` test discovery:
+The engine includes **620+ active tests** passing (**100% Pass Rate**) verified dynamically via Python's `unittest` test discovery:
 
 ```powershell
 uv run python tests/run_all_tests.py
@@ -294,11 +294,11 @@ uv run python tests/run_all_tests.py
 ---
 
 <a name="فارسی"></a>
-## مستندات فارسی (نسخه ۱۴.۳.۷)
+## مستندات فارسی (نسخه ۱۴.۳.۸)
 
-پلتفرم **پروپوزال‌نویسی (`Proposal-Nevisi` نسخه ۱۴.۳.۷)** یک موتور خودکار، مبتنی بر شواهد واقعی (Evidence-Driven) و کاملاً مستقل از موضوع (Topic-Agnostic) برای پژوهش، داوری علمی و تدوین پروپوزال‌های علوم پزشکی در **۲۸ بخش مصوب سامانه پژوهشیار** است.
+پلتفرم **پروپوزال‌نویسی (`Proposal-Nevisi` نسخه ۱۴.۳.۸)** یک موتور خودکار، مبتنی بر شواهد واقعی (Evidence-Driven) و کاملاً مستقل از موضوع (Topic-Agnostic) برای پژوهش، داوری علمی و تدوین پروپوزال‌های علوم پزشکی در **۲۸ بخش مصوب سامانه پژوهشیار** است.
 
-### روند گام‌به‌گام کار در `proposal-nevisi v14.3.7`
+### روند گام‌به‌گام کار در `proposal-nevisi v14.3.8`
 1. **تشخیص کهن‌الگو و پارامترهای طرح (`core_policies.py`):** انطباق خودکار با ۷ کهن‌الگوی رسمی + کاربردپذیری (شامل `narrative_review` با چارچوب `SANRA` و `scoping_review` با `PRISMA-ScR/JBI`) بدون هیچ‌گونه پیش‌فرض‌گذاری نادرست.
 2. **طراحی جستجوی دومسیره و پرتابل (`mesh_query_expander.py`):** ساخت کوئری‌های MeSH (سقف `<= 3` بلوک `AND`) همراه با مسیر مکمل دوبلوکی برای مقالات بنیادی علوم پایه، بررسی تقارن بلوک اول، تست شمول منطقی، سازگاری با Scopus/WoS و مهار سوگیری کدهای تجاری.
 3. **پژوهش زنده و راستی‌آزمایی استنادها (`run_research_pipeline.py`):** استعلام برخط PubMed، Europe PMC، OpenAlex و Crossref، ساخت گراف استنادات و پرونده شواهد پلمپ‌شده (`PROPOSAL_RESEARCH_DOSSIER.json`).
@@ -318,7 +318,7 @@ uv run python scripts/run_research_pipeline.py `
   --topic "بررسی اثر هم‌افزایی متفورمین و بربرین بر القای آپوپتوز در رده سلولی سرطان کولورکتال" `
   --keywords "Metformin, Berberine, Colorectal Neoplasms" `
   --spec-file "./output/PROPOSAL_SPEC.json" `
-  --max-iterations 10 `
+  --max-iterations 2 `
   --burstiness-target 8.5 `
   --output-dir "./output"
 
@@ -383,7 +383,7 @@ uv run python scripts/docx_builder.py "./output/proposal.md" "./output/proposal.
 
 ### وضعیت آزمون‌های کنترل کیفیت نرم‌افزاری
 
-سیستم دارای ۳۵ سوئیت آزمون مستقل (`test_*.py`) با **۵۶۹ تست فعال** است که همگی با **۱۰۰٪ قبولی** پاس می‌شوند:
+سیستم دارای **۶۲۰+ تست فعال** است که همگی با **۱۰۰٪ قبولی** پاس می‌شوند:
 
 ```powershell
 uv run python tests/run_all_tests.py

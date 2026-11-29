@@ -22,6 +22,7 @@ import sys
 import json
 import math
 import time
+import datetime
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -127,15 +128,34 @@ class CitationGraphEngine:
             for rw in item.get("referenced_works", [])
         ]
 
+        title = item.get("title") or None
+        journal = item.get("journal") or None
+        raw_year = item.get("year") or item.get("publication_year")
+        year = int(raw_year) if raw_year else None
+        authors = item.get("authors") if isinstance(item.get("authors"), list) else []
+        missing_fields = []
+        if not title:
+            missing_fields.append("title")
+        if year is None:
+            missing_fields.append("year")
+        if not authors:
+            missing_fields.append("authors")
+        if not journal:
+            missing_fields.append("journal")
+        metadata_complete = (year is not None and bool(authors) and bool(title))
+
         self.nodes[clean_id] = {
             "id": clean_id,
             "doi": item.get("doi"),
             "pmid": str(item.get("pmid")) if item.get("pmid") else None,
             "openalex_id": clean_id if clean_id.upper().startswith("W") else item.get("openalex_id"),
-            "title": item.get("title") or "Untitled Study",
-            "journal": item.get("journal") or "Academic Journal",
-            "year": int(item.get("year") or item.get("publication_year") or 2024),
-            "authors": item.get("authors") or ["Research Consortium"],
+            "title": title,
+            "journal": journal,
+            "year": year,
+            "authors": authors,
+            "metadata_complete": metadata_complete,
+            "missing_metadata_fields": missing_fields,
+            "citable": metadata_complete,
             "abstract": item.get("abstract") or "",
             "citation_count": int(item.get("citation_count") or item.get("cited_by_count") or 0),
             "influential_citation_count": int(item.get("influential_citation_count") or 0),
@@ -199,27 +219,43 @@ class CitationGraphEngine:
         if doi and "doi.org/" in doi:
             doi = doi.split("doi.org/")[-1].strip().lower()
 
+        ext_ids = item.get("ids") or {}
         pmid = None
-        for loc in item.get("locations", []):
-            source = loc.get("source") or {}
-            ext_ids = item.get("ids", {})
-            if "pmid" in ext_ids:
-                pmid = str(ext_ids["pmid"]).replace("https://pubmed.ncbi.nlm.nih.gov/", "").strip()
+        if isinstance(ext_ids, dict) and ext_ids.get("pmid"):
+            pmid = str(ext_ids["pmid"]).replace("https://pubmed.ncbi.nlm.nih.gov/", "").strip()
 
         referenced_works = [
             rw.replace("https://openalex.org/", "").strip()
             for rw in item.get("referenced_works", [])
         ]
 
+        title = item.get("title") or None
+        journal = ((item.get("primary_location") or {}).get("source") or {}).get("display_name") or None
+        year = item.get("publication_year") or None
+        authors_sliced = authors[:6]
+        missing_fields = []
+        if not title:
+            missing_fields.append("title")
+        if year is None:
+            missing_fields.append("year")
+        if not authors_sliced:
+            missing_fields.append("authors")
+        if not journal:
+            missing_fields.append("journal")
+        metadata_complete = (year is not None and bool(authors_sliced) and bool(title))
+
         self.nodes[node_id] = {
             "id": node_id,
             "doi": doi,
             "pmid": pmid,
             "openalex_id": node_id,
-            "title": item.get("title") or "Untitled",
-            "journal": (item.get("primary_location", {}) or {}).get("source", {}).get("display_name") or "Unknown",
-            "year": item.get("publication_year") or 2024,
-            "authors": authors[:6],
+            "title": title,
+            "journal": journal,
+            "year": year,
+            "authors": authors_sliced,
+            "metadata_complete": metadata_complete,
+            "missing_metadata_fields": missing_fields,
+            "citable": metadata_complete,
             "abstract": abstract_text[:2000],
             "citation_count": item.get("cited_by_count", 0),
             "influential_citation_count": 0,
@@ -512,10 +548,17 @@ class CitationGraphEngine:
         roots = [nid for nid in node_ids if len(self.adjacency_out.get(nid, set())) == 0]
         sinks = [nid for nid in node_ids if len(self.adjacency_in.get(nid, set())) == 0]
 
+        year_valid_nids = [nid for nid in node_ids if isinstance(self.nodes[nid].get("year"), int)]
         if not roots:
-            roots = [min(node_ids, key=lambda nid: self.nodes[nid]["year"])]
+            if year_valid_nids:
+                roots = [min(year_valid_nids, key=lambda nid: self.nodes[nid]["year"])]
+            else:
+                roots = [node_ids[0]]
         if not sinks:
-            sinks = [max(node_ids, key=lambda nid: self.nodes[nid]["year"])]
+            if year_valid_nids:
+                sinks = [max(year_valid_nids, key=lambda nid: self.nodes[nid]["year"])]
+            else:
+                sinks = [node_ids[-1]]
 
         # Greedy traversal from most authoritative root to sink
         current = max(roots, key=lambda r: self.nodes[r]["scores"].get("authority_score", 0))
@@ -540,7 +583,7 @@ class CitationGraphEngine:
         Ranks non-seed candidate papers by composite relevance score:
         Composite = 0.40 * PPR + 0.30 * Authority + 0.15 * Adamic/Adar + 0.15 * Recency.
         """
-        current_year = 2026
+        current_year = datetime.datetime.now(datetime.timezone.utc).year
         candidates = []
 
         for nid, data in self.nodes.items():
@@ -552,9 +595,13 @@ class CitationGraphEngine:
             auth = scores.get("authority_score", 0.0)
             aa = scores.get("adamic_adar_proximity", 0.0)
 
-            # Recency discount (half-life = 4 years)
-            age = max(0, current_year - data.get("year", current_year))
-            recency = math.exp(-0.173 * age)
+            # Recency discount (half-life = 4 years); quarantined penalty if year is missing/non-int
+            year = data.get("year")
+            if isinstance(year, int):
+                age = max(0, current_year - year)
+                recency = math.exp(-0.173 * age)
+            else:
+                recency = 0.0
 
             composite = 0.40 * (ppr * 10) + 0.30 * auth + 0.15 * min(1.0, aa / 2.0) + 0.15 * recency
 
@@ -646,10 +693,13 @@ class CitationGraphEngine:
             ppr = n.get("scores", {}).get("personalized_pagerank", 0.01)
             # Scale node size between 28 and 68 based on PPR
             size = max(28, min(68, int(28 + (ppr * 250))))
-            year = n.get("year", 2024)
+            year = n.get("year")
+            year_label = year if isinstance(year, int) else "N/A"
 
             # Color by publication year
-            if year <= 2018:
+            if not isinstance(year, int):
+                bg_color = "#607d8b"  # Quarantined / Unknown Year
+            elif year <= 2018:
                 bg_color = "#2b5c8f"  # Foundational Steel Blue
             elif year <= 2021:
                 bg_color = "#00897b"  # Mid-era Teal
@@ -661,7 +711,7 @@ class CitationGraphEngine:
             is_seed = n.get("is_seed", False)
 
             # Clean label
-            label = n.get("title", nid)
+            label = str(n.get("title") or nid)
             if len(label) > 28:
                 label = label[:26] + "..."
 
@@ -669,10 +719,10 @@ class CitationGraphEngine:
                 "group": "nodes",
                 "data": {
                     "id": nid,
-                    "label": f"[{year}] {label}",
-                    "full_title": n.get("title", ""),
+                    "label": f"[{year_label}] {label}",
+                    "full_title": n.get("title") or "",
                     "authors": ", ".join(n.get("authors", [])) or "Unknown Authors",
-                    "journal": n.get("journal", ""),
+                    "journal": n.get("journal") or "",
                     "year": year,
                     "doi": n.get("doi") or "",
                     "pmid": n.get("pmid") or "",
@@ -999,8 +1049,9 @@ class CitationGraphEngine:
       }}
     }});
 
-    document.getElementById('btn-fit').addEventListener('click', () => cy.fit());
+    document.getElementById('btn-fit').addEventListener('click', () => {{ if (!cy) return; cy.fit(); }});
     document.getElementById('btn-recalc').addEventListener('click', () => {{
+      if (!cy) return;
       cy.layout({{ name: 'cose', animate: true, animationDuration: 500 }}).run();
     }});
   </script>

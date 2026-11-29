@@ -45,7 +45,9 @@ class BiomedicalConceptGraph:
         "COST_EFFECTIVE_FOR": "Economic evaluation showing positive incremental cost-effectiveness (ICER)",
         "REDUCES_RISK": "Intervention, policy, or treatment mitigating risk or adverse outcome",
         "IMPROVES_OUTCOME": "Intervention improving survival, clinical recovery, or financial protection",
-        "INCREASES_COST": "Complication or determinant driving higher medical expenditures or out-of-pocket costs"
+        "INCREASES_COST": "Complication or determinant driving higher medical expenditures or out-of-pocket costs",
+        "NO_EFFECT_OR_NEGATED": "Negated, null, or antagonistic finding (excluded from positive causal paths)",
+        "ASSOCIATED_UNDIRECTED": "Undirected co-occurrence or association without established causal polarity"
     }
 
     def __init__(self, topic_context: Optional[str] = None):
@@ -314,31 +316,70 @@ class BiomedicalConceptGraph:
             if sens_match:
                 metrics["diagnostic_accuracy"] = sens_match.group(1).strip()
 
-            # Detect entities co-occurring in the sentence
-            sent_entities = [eid for eid, term in detected_entities if re.search(r'\b' + re.escape(term) + r'\b', sent, re.IGNORECASE)]
+            # Split sentence into independent clauses to avoid cross-clause direction/negation leakage
+            clauses = [c.strip() for c in re.split(r";|,\s*(?:whereas|while|although|but|however)\b", sent, flags=re.IGNORECASE) if c.strip()]
+            for clause in clauses:
+                clause_entities = [(eid, term) for eid, term in detected_entities if re.search(r'\b' + re.escape(term) + r'\b', clause, re.IGNORECASE)]
+                if len(clause_entities) < 2:
+                    continue
 
-            if len(sent_entities) >= 2:
-                # Pairwise relationship
-                src = sent_entities[0]
-                tgt = sent_entities[1]
+                neg_cues = r"\b(?:not|no|did not|does not|failed to|without|neither|nor|antagonistic|additive only|no synergy|did not synergize)\b"
+                has_neg = bool(re.search(neg_cues, clause, re.IGNORECASE))
 
-                rel = "PARTICIPATES_IN"
-                if synergy_pattern.search(sent):
-                    rel = "SYNERGIZES_WITH"
-                elif inhibit_pattern.search(sent):
-                    rel = "INHIBITS"
-                elif re.search(r'\b(cost-effective|cost effectiveness|economic evaluation)\b', sent, re.IGNORECASE) or "icer" in metrics:
+                src_id, src_term = clause_entities[0]
+                tgt_id, tgt_term = clause_entities[1]
+                # Order by earliest position in clause
+                pos0 = re.search(r'\b' + re.escape(src_term) + r'\b', clause, re.IGNORECASE)
+                pos1 = re.search(r'\b' + re.escape(tgt_term) + r'\b', clause, re.IGNORECASE)
+                if pos0 and pos1 and pos1.start() < pos0.start():
+                    src_id, src_term, tgt_id, tgt_term = tgt_id, tgt_term, src_id, src_term
+
+                src = src_id
+                tgt = tgt_id
+                conf = 0.90 if metrics else 0.75
+
+                if has_neg:
+                    rel = "NO_EFFECT_OR_NEGATED"
+                elif synergy_pattern.search(clause):
+                    src_type = self.entities.get(src, {}).get("type", "")
+                    tgt_type = self.entities.get(tgt, {}).get("type", "")
+                    if src_type != "DISEASE" and tgt_type != "DISEASE":
+                        rel = "SYNERGIZES_WITH"
+                    else:
+                        rel = "ASSOCIATED_UNDIRECTED"
+                        conf = 0.45
+                elif inhibit_pattern.search(clause):
+                    passive_pat = re.compile(
+                        rf"\b{re.escape(src_term)}\b.*?\b(?:was|were|is|are|be|been)\b.*?\b(?:inhibited|suppressed|blocked|downregulated)\s+by\s+.*?\b{re.escape(tgt_term)}\b",
+                        re.IGNORECASE,
+                    )
+                    active_pat = re.compile(
+                        rf"\b{re.escape(src_term)}\b.*?\b(?:inhibit|suppress|block|downregulate)s?\b.*?\b{re.escape(tgt_term)}\b",
+                        re.IGNORECASE,
+                    )
+                    if passive_pat.search(clause):
+                        src, tgt = tgt, src
+                        rel = "INHIBITS"
+                    elif active_pat.search(clause):
+                        rel = "INHIBITS"
+                    else:
+                        rel = "ASSOCIATED_UNDIRECTED"
+                        conf = 0.45
+                elif re.search(r'\b(cost-effective|cost effectiveness|economic evaluation)\b', clause, re.IGNORECASE) or "icer" in metrics:
                     rel = "COST_EFFECTIVE_FOR"
-                elif re.search(r'\b(catastrophic|out-of-pocket|financial burden|hardship|burden)\b', sent, re.IGNORECASE) or any(k in metrics for k in ["che_rate", "oop_rate"]):
+                elif re.search(r'\b(catastrophic|out-of-pocket|financial burden|hardship|burden)\b', clause, re.IGNORECASE) or any(k in metrics for k in ["che_rate", "oop_rate"]):
                     rel = "EVALUATES_BURDEN"
-                elif re.search(r'\b(increase[sd]? cost|higher expenditure|medical spending)\b', sent, re.IGNORECASE):
+                elif re.search(r'\b(increase[sd]? cost|higher expenditure|medical spending)\b', clause, re.IGNORECASE):
                     rel = "INCREASES_COST"
-                elif re.search(r'\b(risk factor|determinant|predict[s]?|forecast[s]?)\b', sent, re.IGNORECASE):
+                elif re.search(r'\b(risk factor|determinant|predict[s]?|forecast[s]?)\b', clause, re.IGNORECASE):
                     rel = "DETERMINES_RISK"
-                elif re.search(r'\b(reduc[esing]+ risk|mitigat[esing]+|protect[s]?)\b', sent, re.IGNORECASE):
+                elif re.search(r'\b(reduc[esing]+ risk|mitigat[esing]+|protect[s]?)\b', clause, re.IGNORECASE):
                     rel = "REDUCES_RISK"
-                elif re.search(r'\b(associat\w+|correlat\w+|relat\w+)\b', sent, re.IGNORECASE):
+                elif re.search(r'\b(associat\w+|correlat\w+|relat\w+)\b', clause, re.IGNORECASE):
                     rel = "ASSOCIATED_WITH"
+                else:
+                    rel = "ASSOCIATED_UNDIRECTED"
+                    conf = 0.45
 
                 claim = self.add_relationship(
                     source_id=src,
@@ -346,19 +387,24 @@ class BiomedicalConceptGraph:
                     target_id=tgt,
                     supporting_paper_id=paper_id,
                     quantitative_metrics=metrics,
-                    abstract_evidence_span=sent.strip()[:300],
-                    confidence=0.90 if metrics else 0.75
+                    abstract_evidence_span=clause[:300],
+                    confidence=conf,
                 )
                 extracted_claims.append(claim)
 
-            elif len(sent_entities) == 1 and metrics and len(detected_entities) >= 2:
+            sent_entities = [eid for eid, term in detected_entities if re.search(r'\b' + re.escape(term) + r'\b', sent, re.IGNORECASE)]
+            if len(sent_entities) == 1 and metrics and len(detected_entities) >= 2:
                 # Single-entity metric sentence bound to primary target/context entity
                 src = sent_entities[0]
                 other_candidates = [eid for eid, _ in detected_entities if eid != src]
                 if other_candidates:
                     tgt = other_candidates[0]
+                    neg_cues = r"\b(?:not|no|did not|does not|failed to|without|neither|nor|antagonistic|additive only|no synergy|did not synergize)\b"
+                    has_neg = bool(re.search(neg_cues, sent, re.IGNORECASE))
                     rel = "PARTICIPATES_IN"
-                    if re.search(r'\b(catastrophic|out-of-pocket|financial burden|hardship|burden)\b', sent, re.IGNORECASE) or any(k in metrics for k in ["che_rate", "oop_rate"]):
+                    if has_neg:
+                        rel = "NO_EFFECT_OR_NEGATED"
+                    elif re.search(r'\b(catastrophic|out-of-pocket|financial burden|hardship|burden)\b', sent, re.IGNORECASE) or any(k in metrics for k in ["che_rate", "oop_rate"]):
                         rel = "EVALUATES_BURDEN"
                     elif re.search(r'\b(cost-effective|cost effectiveness)\b', sent, re.IGNORECASE) or "icer" in metrics:
                         rel = "COST_EFFECTIVE_FOR"
@@ -409,6 +455,8 @@ class BiomedicalConceptGraph:
 
             visited.add(current_id)
             for r in self.relationships:
+                if (r.get("relation") or r.get("relation_type")) == "NO_EFFECT_OR_NEGATED":
+                    continue
                 if r["source"] == current_id and r["target"] not in visited:
                     current_path.append(r)
                     dfs(r["target"], target_id, current_path, visited.copy())

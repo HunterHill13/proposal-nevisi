@@ -132,7 +132,7 @@ class SurgicalSectionPatcher:
 class IterativeRemediationEngine:
     """Autonomous closed-loop critic-refine engine driving grant review consensus."""
 
-    DEFAULT_MAX_ITERATIONS: int = 10
+    DEFAULT_MAX_ITERATIONS: int = 2
     from core_policies import NIH_EXCEPTIONAL_SCORE_CEILING as _NIH_CEILING
     TARGET_SCORE_CEILING: float = _NIH_CEILING
 
@@ -335,11 +335,15 @@ class IterativeRemediationEngine:
                                 "حجم نمونه محاسبه شده و با احتساب ۱۰٪ احتمال ریزش ($Attrition Rate$) تثبیت می‌گردد. سطح خطای نوع اول $\\alpha = 0.05$ و توان آماری $1-\\beta \\ge 0.80$ لحاظ شد."
                             )
                     elif is_clinical:
-                        if "chow" not in t.lower() and "چو" not in t and "n = 64" not in t.lower():
+                        if "chow" not in t.lower() and "چو" not in t:
+                            _bio_cv = (proposal_data.get("biostats_report") or {}).get("computed_values") or {}
+                            _n_tot = _bio_cv.get("final_n") or _bio_cv.get("total_n")
+                            _n_arm = _bio_cv.get("per_arm_n")
+                            _n_note = f"حجم نمونه برابر $n = {_n_arm}$ نفر در هر بازو و مجموعاً $N = {_n_tot}$ بیمار تعیین می‌گردد." if (_n_arm and _n_tot) else "حجم نمونه نهایی مطابق خروجی `BIOSTATS_REPORT.json` محاسبه و ثبت می‌گردد."
                             t += (
                                 "\n\n▪ **فرمول محاسبه حجم نمونه کارآزمایی بالینی (Chow & Wang):**\n"
-                                "$$n = \\frac{2(Z_{1-\\alpha/2} + Z_{1-\\beta})^2}{d^2} = 64\\text{ per arm } (N = 128)$$\n"
-                                "با توان آماری ۸۰٪ ($Z_{1-\\beta} = 0.84$)، خطای نوع اول دوطرفه ۵٪ ($Z_{1-\\alpha/2} = 1.96$) و اندازه اثر $d = 0.50$، حجم نمونه برابر $n = 64$ نفر در هر بازو و مجموعاً $N = 128$ بیمار (و با ۱۰٪ ریزش ۱۴۲ بیمار) تعیین می‌گردد."
+                                "$$n = \\frac{2(Z_{1-\\alpha/2} + Z_{1-\\beta})^2}{d^2}$$\n"
+                                f"با توان آماری و خطای نوع اول استاندارد، {_n_note}"
                             )
                     elif is_in_vivo:
                         if "mead" not in t.lower() and "معادله مید" not in t:
@@ -356,16 +360,12 @@ class IterativeRemediationEngine:
                                 "بر پایه راهنمای STARD 2015 با در نظر گرفتن حساسیت و ویژگی مفروض و شیوع بیماری در جامعه هدف، حجم نمونه محاسبه شد."
                             )
                     elif is_in_vitro:
-                        t = re.sub(r'B\s*=\s*[1۱]\b', 'B = k_{blocks} - 1 = 3 - 1 = 2', t)
-                        t = re.sub(r'E\s*=\s*(?:30|۳۰)\s*-\s*(?:1|۱)\s*-\s*(?:9|۹)\s*=\s*(?:20|۲۰)', 'E = 30 - 2 - 9 = 19', t)
-                        if "anova" not in t.lower() and "فاکتوریل" not in t:
+                        if "mead" not in t.lower() and "معادله مید" not in t:
                             t += (
-                                "\n\n▪ **طراحی فاکتوریل و تحلیل توان آماری (Factorial ANOVA Power Analysis):**\n"
-                                "تعیین حجم واحدهای تجربی بر مبنای تحلیل توان آزمون Two-Way Factorial ANOVA با پارامتر غیرمرکزی $\\lambda = 10.1$ و اندازه اثر هدف $f = 0.58$ "
-                                "در سطح خطای $\\alpha = 0.05$ و توان $1-\\beta \\ge 0.80$ با حداقل ۳ تکرار بیولوژیکی مستقل ($n \\ge 3$ Biological Replicates) و معادله تخصیص منابع مید ($E = 30 - 2 - 9 = 19$) انجام شده است."
+                                "\n\n▪ **معادله تخصیص منابع مید و تحلیل توان آماری:**\n"
+                                "$$E = (N - 1) - B - (T - 1)$$\n"
+                                "تعیین تعداد واحدهای تجربی بر اساس تکرارهای بیولوژیکی مستقل و محاسبه توان آزمون ANOVA از `BIOSTATS_REPORT.json` انجام می‌شود."
                             )
-                        elif "E = 30 - 2 - 9 = 19" not in t and "mead" in t.lower():
-                            t = re.sub(r'E\s*=\s*N\s*-\s*B\s*-\s*T[^\n]*', 'E = N - B - T = 30 - 2 - 9 = 19', t)
                     return t
                 current_md = SurgicalSectionPatcher.patch_section_content(current_md, 22, patch_sec_22)
                 applied_patches.append("Section 22: Applied archetype-aware sample size formulation")
@@ -392,11 +392,11 @@ class IterativeRemediationEngine:
                     for cosmic_phrase in ["برای نخستین بار در جهان", "برای اولین بار در جهان", "در کل دنیا", "در جهان وجود ندارد", "هیچ مطالعه‌ای در دنیا", "در سراسر جهان فاقد", "در کل عالم"]:
                         if cosmic_phrase in t:
                             t = t.replace(cosmic_phrase, "بر اساس استعلام نظام‌مند در پایگاه‌های اطلاعاتی PubMed و Europe PMC تا تاریخ جاری")
-                    if not any(k in t.lower() for k in ["0 hit", "0 یافته", "صفر یافته", "mesh", "استراتژی جستجو", "بولین"]):
+                    if not any(k in t.lower() for k in ["0 hit", "0 یافته", "صفر یافته", "mesh", "استراتژی جستجو", "بولین", "search_boundary"]):
                         t += (
-                            "\n\n▪ **مستندسازی استراتژی جستجوی منفی (Negative Search Strategy):**\n"
-                            "بر اساس استراتژی جستجوی بولین و استعلام نظام‌مند از پایگاه‌های PubMed/MEDLINE و Europe PMC با توصیف‌گرهای استاندارد MeSH تا تاریخ جاری، "
-                            "صفر یافته (0 hits) برای پروتکل دقیق حاضر در این بستر پژوهشی ثبت گردیده است."
+                            "\n\n▪ **مستندسازی استراتژی جستجو (Search Boundary Documentation):**\n"
+                            "بر اساس استراتژی جستجوی بولین در پایگاه‌های PubMed/MEDLINE و Europe PMC با توصیف‌گرهای استاندارد MeSH، "
+                            "خلاصه نتایج جستجو و شکاف‌های متدولوژیک شناسایی‌شده در این بستر پژوهشی مستندسازی گردیده است."
                         )
                     if len(t) < 850:
                         if is_in_vitro:
@@ -422,8 +422,8 @@ class IterativeRemediationEngine:
                     studies_list = proposal_data.get("studies") or proposal_data.get("references") or []
                     sec28_nums = re.findall(r'^\[(\d+)\]', current_md, re.MULTILINE)
                     n_avail = len(studies_list) or len(sec28_nums)
-                    c_idx = " [1]" if n_avail >= 1 else ""
-                    c_idx2 = f" [{min(2, n_avail)}]" if n_avail >= 2 else c_idx
+                    c_idx = ""
+                    c_idx2 = ""
                     if len(t) < 800 or ("[" not in t and "همکاران" not in t):
                         if is_in_vitro:
                             t += (

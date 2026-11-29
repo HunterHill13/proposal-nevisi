@@ -23,69 +23,10 @@ import re
 from typing import Dict, List, Any, Optional, Union
 from dataclasses import dataclass, field
 
-REQUIRED_SECTIONS_28 = [
-    "موضوع",
-    "بیان مسئله",
-    "مرور بر منابع (مقالات و فعالیت های مشابه به موضوع ما)",
-    "اهمیت وضرورت تحقیق",
-    "تعریف واژه ها (واژه های بولد و علمی که نیازمند توضیح هستند)",
-    "اهداف جزیی (تعیین تاثیر متغیر مستقل روی متغیر وابسته)",
-    "اهداف کلی (همین موضوع با کلمه تعیین..)",
-    "اهداف کاربردی",
-    "فرضیات و سوالات",
-    "دستاورد ها (چه دستاوردی ازین تحقیق خواهیم داشت)",
-    "جدول متغیر ها (نقش متغیر (وابسته، مستقل،مخدوش گر) و نوع متغیر(کیفی، کمی پیوسته یا کمی گسسته))",
-    "جدول زمان بندی و مراحل اجرا",
-    "روش اجرا",
-    "نوع مطالعه",
-    "جامعه مورد مطالعه",
-    "محل انجام مطالعه",
-    "معیار های ورود به مطالعه",
-    "معیار های خروج از مطالعه",
-    "ابزار های گردآوری اطلاعات",
-    "تعیین اعتبار ابزار گردآوری",
-    "تعیین ابزار گردآوری",
-    "حجم نمونه و روش محاسبه آن",
-    "روش تجزیه و تحلیل داده",
-    "ملاحظلات اخلاقی در صورت نیاز",
-    "نحوه رعایت نکات امنیتی و حفاظت پروژه در صورت نیاز",
-    "مشکلات و محدودیت ها",
-    "روش انجام طرح، شیوه اجرایی مراحل طرح و چگونگی جمع آوری اطلاعات",
-    "منابعی که استفاده شد (انگلیسی یا فارسی)"
-]
+from core_policies import SECTION_SPECS, parse_proposal_sections
 
+REQUIRED_SECTIONS_28 = [SECTION_SPECS[i].fa_title for i in sorted(SECTION_SPECS.keys())]
 PAJOOHESHYAR_28_SECTIONS = REQUIRED_SECTIONS_28
-
-SECTION_SYNONYMS = {
-    "موضوع": [r"^عنوان(?:\s+فارسی|\s+طرح|\s+پروپوزال)?", r"title"],
-    "بیان مسئله": [r"بیان\s+مس[ئأه]له", r"problem\s+statement"],
-    "مرور بر منابع (مقالات و فعالیت های مشابه به موضوع ما)": [r"مرور\s+بر\s+منابع", r"پیشینه\s+پژوهش", r"مروری\s+بر\s+متون", r"literature\s+review"],
-    "اهمیت وضرورت تحقیق": [r"اهمیت\s+و\s*ضرورت(?:\s+انجام)?\s+تحقیق", r"significance\s*(?:and|&)\s*necessity"],
-    "تعریف واژه ها (واژه های بولد و علمی که نیازمند توضیح هستند)": [r"تعریف\s+واژه(?:[\s\u200c]*های|ها)?", r"واژگان\s+تخصصی", r"definition\s+of\s+terms"],
-    "اهداف جزیی (تعیین تاثیر متغیر مستقل روی متغیر وابسته)": [r"اهداف\s+جز[ئیی]", r"اهداف\s+اختصاصی", r"specific\s+objectives"],
-    "اهداف کلی (همین موضوع با کلمه تعیین..)": [r"هدف\s+کلی", r"اهداف\s+کلی", r"general\s+objective"],
-    "اهداف کاربردی": [r"اهداف\s+کاربردی", r"applied\s+objectives"],
-    "فرضیات و سوالات": [r"فرضی[اه]ت\s+و\s+س[وؤ]الات", r"فرضیه‌ها\s+و\s+پرسش‌ها", r"hypotheses\s*(?:and|&)\s*questions"],
-    "دستاورد ها (چه دستاوردی ازین تحقیق خواهیم داشت)": [r"دستاورد(?:[\s\u200c]*های|ها)?", r"achievements", r"deliverables"],
-    "جدول متغیر ها (نقش متغیر (وابسته، مستقل،مخدوش گر) و نوع متغیر(کیفی، کمی پیوسته یا کمی گسسته))": [r"جدول\s+متغیر(?:[\s\u200c]*های|ها)?", r"متغیرهای\s+پژوهش", r"variable\s+table"],
-    "جدول زمان بندی و مراحل اجرا": [r"جدول\s+زمان[\s\u200c\-]*بندی(?:\s+و\s+مراحل\s+اجرا)?", r"گانت\s+چارت", r"timeline", r"gantt"],
-    "روش اجرا": [r"روش\s+اجرا", r"متدولوژی", r"روش\s+کار", r"پروتکل\s+اجرایی", r"methodology"],
-    "نوع مطالعه": [r"نوع\s+مطالعه", r"طراحی\s+مطالعه", r"study\s+type", r"study\s+design"],
-    "جامعه مورد مطالعه": [r"جامعه\s+مورد\s+مطالعه", r"جامعه\s+آماری", r"جامعه\s+پژوهش", r"study\s+population", r"target\s+population"],
-    "محل انجام مطالعه": [r"محل\s+انجام(?:\s+مطالعه)?", r"study\s+setting", r"location"],
-    "معیار های ورود به مطالعه": [r"معیار(?:[\s\u200c]*های|ها)?\s+ورود(?:\s+به\s+مطالعه)?", r"شرایط\s+ورود", r"inclusion\s+criteria"],
-    "معیار های خروج از مطالعه": [r"معیار(?:[\s\u200c]*های|ها)?\s+خروج(?:\s+از\s+مطالعه)?", r"شرایط\s+خروج", r"exclusion\s+criteria"],
-    "ابزار های گردآوری اطلاعات": [r"ابزار(?:[\s\u200c]*های|ها)?\s+گردآوری(?:\s+اطلاعات)?", r"ابزار\s+جمع[\s\u200c\-]*آوری", r"data\s+collection\s+tools", r"instruments"],
-    "تعیین اعتبار ابزار گردآوری": [r"تعیین\s+اعتبار\s+ابزار(?:\s+گردآوری)?", r"اعتبار\s+ابزار", r"روایی", r"validity"],
-    "تعیین ابزار گردآوری": [r"تعیین\s*(?:پایایی\s*\/\s*)?ابزار\s*گردآوری", r"پایایی\s+ابزار", r"قابلیت\s+اعتماد", r"reliability"],
-    "حجم نمونه و روش محاسبه آن": [r"حجم\s+نمونه(?:\s+و\s+روش\s+محاسبه\s+آن)?", r"محاسبه\s+حجم\s+نمونه", r"sample\s+size"],
-    "روش تجزیه و تحلیل داده": [r"روش(?:[\s\u200c]*های)?\s+تجزیه\s+و\s+تحلیل\s+داده(?:[\s\u200c]*های|ها)?", r"تحلیل\s+آماری", r"روش‌های\s+آماری", r"statistical\s+analysis"],
-    "ملاحظلات اخلاقی در صورت نیاز": [r"ملاحظ[اه]ت\s+اخلاقی(?:\s+در\s+صورت\s+نیاز)?", r"ملاحظلات\s+اخلاقی(?:\s+در\s+صورت\s+نیاز)?", r"کد\s+اخلاق", r"ethical\s+considerations"],
-    "نحوه رعایت نکات امنیتی و حفاظت پروژه در صورت نیاز": [r"(?:نحوه\s+رعایت\s+)?نکات\s+امنیتی\s+و\s+حفاظت\s+پروژه(?:\s+در\s+صورت\s+نیاز)?", r"حفاظت\s*(?:زیستی|پروژه)", r"نکات\s+امنیتی", r"biosafety", r"security"],
-    "مشکلات و محدودیت ها": [r"مشکلات\s+و\s+محدودیت(?:[\s\u200c]*های|ها)?", r"محدودیت‌های\s+مطالعه", r"limitations\s*(?:and|&)\s*challenges"],
-    "روش انجام طرح، شیوه اجرایی مراحل طرح و چگونگی جمع آوری اطلاعات": [r"روش\s+انجام\s+طرح[،\s]+شیوه\s+اجرایی(?:\s*مراحل\s*طرح)?(?:\s*و\s*چگونگی\s*جمع[\s\-]*آوری\s*اطلاعات)?", r"شیوه\s+اجرایی", r"مراحل\s*طرح", r"روش\s+انجام\s+طرح", r"چگونگی\s*جمع[\s\-]*آوری"],
-    "منابعی که استفاده شد (انگلیسی یا فارسی)": [r"منابعی\s+که\s+استفاده\s+شد(?:\s*\(.*\))?", r"منابع(?:\s+مورد\s+استفاده)?", r"فهرست\s+منابع", r"مراجع", r"references"]
-}
 
 SAMPLE_SIZE_FORMULA_PATTERNS = [
     r'\\frac',
@@ -262,9 +203,81 @@ class MethodologyCompletenessGate:
         )
 
     @classmethod
+    def _extract_sections_from_dict(cls, data: Dict[str, Any]) -> Dict[str, str]:
+        parsed = parse_proposal_sections(data)
+        extracted: Dict[str, str] = {
+            SECTION_SPECS[sid].fa_title: body
+            for sid, body in parsed.items()
+            if sid in SECTION_SPECS
+        }
+        for sid, spec in SECTION_SPECS.items():
+            fa = spec.fa_title
+            if fa in extracted and extracted[fa]:
+                continue
+            if fa in data:
+                extracted[fa] = str(data[fa])
+                continue
+            for pat in getattr(spec, "synonyms", []):
+                for key, val in data.items():
+                    if isinstance(key, str) and re.search(pat, key, re.IGNORECASE):
+                        extracted[fa] = str(val)
+                        break
+                if fa in extracted:
+                    break
+
+        legacy_aliases = {
+            11: ["variable_table", "variables", "جدول متغیرها", "جدول_متغیرها"],
+            12: ["timeline", "timeline_table", "جدول زمانبندی", "جدول_زمانبندی"],
+            22: ["sample_size_calculation", "sample_size", "حجم نمونه", "حجم_نمونه"],
+            28: ["references", "studies", "منابع", "فهرست منابع", "فهرست_منابع"],
+        }
+        for sid, keys in legacy_aliases.items():
+            fa = SECTION_SPECS[sid].fa_title
+            if fa not in extracted:
+                for k in keys:
+                    if k in data:
+                        val = data[k]
+                        extracted[fa] = val.get("formula", "") if isinstance(val, dict) else str(val)
+                        break
+        return extracted
+
+    @classmethod
+    def _extract_sections_from_markdown(cls, md_text: str) -> Dict[str, str]:
+        from core_policies import normalize_digits_to_ascii
+        parsed = parse_proposal_sections(md_text)
+        # Support 14-section layout subsections (### 13-1 .. ### 13-14)
+        sub_matches = list(re.finditer(
+            r'(?m)^#{2,4}\s*(?:(?:بخش|Section)\s+)?(?:13|۱۳)[.\-–—]([0-9]+|[\u06F0-\u06F9]+)(?:[.:\s\-]+.*)?$',
+            md_text,
+            re.IGNORECASE,
+        ))
+        for i, m in enumerate(sub_matches):
+            sub_val = int(normalize_digits_to_ascii(m.group(1)))
+            if 1 <= sub_val <= 14:
+                end_pos = sub_matches[i + 1].start() if i + 1 < len(sub_matches) else len(md_text)
+                body = md_text[m.end():end_pos].strip()
+                # Stop at next top-level ## heading if any
+                next_h2 = re.search(r'(?m)^#{1,2}(?!#)\s+', body)
+                if next_h2:
+                    body = body[:next_h2.start()].strip()
+                parsed[13 + sub_val] = body
+        if parsed and max(parsed.keys()) <= 14:
+            s13 = parsed.get(13, "")
+            for sec_idx in range(15, 28):
+                if sec_idx not in parsed:
+                    parsed[sec_idx] = s13
+            if 28 not in parsed and 14 in parsed:
+                parsed[28] = parsed[14]
+        return {
+            SECTION_SPECS[sid].fa_title: body
+            for sid, body in parsed.items()
+            if sid in SECTION_SPECS
+        }
+
+    @classmethod
     def validate(cls, proposal_input: Union[Dict[str, Any], str]) -> CompletenessGateResult:
         """
-        Validates presence and adequacy of all 28 Pajooheshyar sections.
+        Validates presence and adequacy of all 28 Pajooheshyar sections via core_policies SSOT.
         """
         if isinstance(proposal_input, dict):
             extracted = cls._extract_sections_from_dict(proposal_input)
@@ -281,18 +294,14 @@ class MethodologyCompletenessGate:
 
             # Check presence
             if not content or len(str(content).strip()) == 0:
-                if req_sec == "ضمائم (در صورت نیاز)":
-                    present.append(req_sec)
-                    details[req_sec] = "OPTIONAL_OMITTED_CLEAN"
-                    continue
                 missing.append(req_sec)
                 details[req_sec] = "MISSING"
                 continue
 
             content_str = str(content).strip()
 
-            # Specific check for Sample Size Section (Section 10)
-            if req_sec == "حجم نمونه و روش محاسبه آن":
+            # Specific check for Sample Size Section (Section 22)
+            if req_sec == SECTION_SPECS[22].fa_title:
                 has_formula = any(re.search(pat, content_str, re.IGNORECASE) for pat in SAMPLE_SIZE_FORMULA_PATTERNS)
                 if not has_formula:
                     needing_substance.append(req_sec)
@@ -320,128 +329,3 @@ class MethodologyCompletenessGate:
             compliance_score=score,
             detailed_status=details
         )
-
-    @classmethod
-    def _extract_sections_from_dict(cls, data: Dict[str, Any]) -> Dict[str, str]:
-        extracted = {}
-        for sec in REQUIRED_SECTIONS_28:
-            if sec in data:
-                extracted[sec] = str(data[sec])
-
-        for sec, patterns in SECTION_SYNONYMS.items():
-            if sec in extracted:
-                continue
-            for key, val in data.items():
-                if any(re.search(p, key, re.IGNORECASE) for p in patterns):
-                    extracted[sec] = str(val)
-                    break
-
-        # Map common standard keys to canonical 28 section names
-        var_key = "جدول متغیر ها (نقش متغیر (وابسته، مستقل،مخدوش گر) و نوع متغیر(کیفی، کمی پیوسته یا کمی گسسته))"
-        time_key = "جدول زمان بندی و مراحل اجرا"
-        ref_key = "منابعی که استفاده شد (انگلیسی یا فارسی)"
-        ss_key = "حجم نمونه و روش محاسبه آن"
-
-        if ss_key not in extracted:
-            for k in ["sample_size_calculation", "sample_size", "حجم نمونه", "حجم_نمونه"]:
-                if k in data:
-                    ss = data[k]
-                    extracted[ss_key] = ss.get("formula", "") if isinstance(ss, dict) else str(ss)
-                    break
-
-        if var_key not in extracted:
-            for k in ["variable_table", "variables", "جدول متغیرها", "جدول_متغیرها"]:
-                if k in data:
-                    extracted[var_key] = str(data[k])
-                    break
-
-        if time_key not in extracted:
-            for k in ["timeline", "timeline_table", "جدول زمانبندی", "جدول_زمانبندی"]:
-                if k in data:
-                    extracted[time_key] = str(data[k])
-                    break
-
-        if ref_key not in extracted:
-            for k in ["references", "studies", "منابع", "فهرست منابع", "فهرست_منابع"]:
-                if k in data:
-                    extracted[ref_key] = str(data[k])
-                    break
-
-        return extracted
-
-    @classmethod
-    def _extract_sections_from_markdown(cls, md_text: str) -> Dict[str, str]:
-        extracted = {}
-        lines = md_text.split('\n')
-        current_sec = None
-        current_buffer = []
-
-        def save_current():
-            if current_sec and current_buffer:
-                extracted[current_sec] = '\n'.join(current_buffer).strip()
-
-        fa_to_en = {'۰':'0', '۱':'1', '۲':'2', '۳':'3', '۴':'4', '۵':'5', '۶':'6', '۷':'7', '۸':'8', '۹':'9'}
-
-        for line in lines:
-            stripped = line.strip()
-            # 0. Support 14-section layout subsections (### 13-1 .. ### 13-14 or Persian digits)
-            sub_13_match = re.match(
-                r'^#{2,4}\s*(?:(?:بخش|Section)\s+)?(?:13|۱۳)[.\-–—]([0-9]+|[\u06F0-\u06F9]+)(?:[.:\s\-]+(.*))?$',
-                stripped,
-                re.IGNORECASE,
-            )
-            if sub_13_match:
-                clean_sub = sub_13_match.group(1)
-                for fa_d, en_d in fa_to_en.items():
-                    clean_sub = clean_sub.replace(fa_d, en_d)
-                try:
-                    sub_val = int(clean_sub)
-                    if 1 <= sub_val <= 14:
-                        save_current()
-                        current_sec = REQUIRED_SECTIONS_28[12 + sub_val]
-                        current_buffer = []
-                        continue
-                except ValueError:
-                    pass
-
-            # Match top-level canonical Markdown headings (# or ## only, never ### subsections like ### 1.)
-            header_match = re.match(
-                r'^#{1,2}(?!#)\s*(?:(?:بخش|Section)\s+)?(?:([0-9]+|[\u06F0-\u06F9]+)[.:\s\-]+)?\s*(.+)$',
-                stripped,
-                re.IGNORECASE,
-            )
-            if header_match:
-                num_str = header_match.group(1)
-                candidate_title = header_match.group(2).strip()
-                matched_req = None
-
-                # 1. Primary: if section number 1..28 is present in the heading
-                if num_str:
-                    clean_num = num_str
-                    for fa_d, en_d in fa_to_en.items():
-                        clean_num = clean_num.replace(fa_d, en_d)
-                    try:
-                        val = int(clean_num)
-                        if 1 <= val <= len(REQUIRED_SECTIONS_28):
-                            matched_req = REQUIRED_SECTIONS_28[val - 1]
-                    except ValueError:
-                        pass
-
-                # 2. Fallback: match by title regex patterns
-                if not matched_req:
-                    for req_sec, patterns in SECTION_SYNONYMS.items():
-                        if any(re.search(p, candidate_title, re.IGNORECASE) for p in patterns):
-                            matched_req = req_sec
-                            break
-
-                if matched_req:
-                    save_current()
-                    current_sec = matched_req
-                    current_buffer = []
-                    continue
-
-            if current_sec:
-                current_buffer.append(line)
-
-        save_current()
-        return extracted

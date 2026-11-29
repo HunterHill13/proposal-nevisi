@@ -81,7 +81,7 @@ class TestV113Enhancements(unittest.TestCase):
         animal_md = ProposalGenerator.assemble_pajooheshyar_28(animal_data)
         self.assertIn("ARRIVE Guidelines", animal_md)
         self.assertIn("Festing", animal_md)
-        self.assertIn("E = N - B - T", animal_md)
+        self.assertIn("E = (N - 1) - B - (T - 1)", animal_md)
 
         # 2. Clinical Human -> Chow et al. (2017)
         clinical_data = {
@@ -96,6 +96,7 @@ class TestV113Enhancements(unittest.TestCase):
         self.assertIn("Chow", clinical_md)
         self.assertIn(r"\Delta^2", clinical_md)
         self.assertIn("MCID", clinical_md)
+        self.assertIn("SAMPLE_SIZE_REQUIRES_INPUT", clinical_md)
 
         # 3. In Vitro Cellular -> NIH Reproducibility Guidelines
         cell_data = {
@@ -107,8 +108,8 @@ class TestV113Enhancements(unittest.TestCase):
             }
         }
         cell_md = ProposalGenerator.assemble_pajooheshyar_28(cell_data)
-        self.assertIn("NIH Notice NOT-OD-15-103", cell_md)
-        self.assertIn("Pseudo-Replication", cell_md)
+        self.assertIn("Mead's Resource Equation", cell_md)
+        self.assertIn("SAMPLE_SIZE_REQUIRES_INPUT", cell_md)
 
     def test_baseline_paper_quality_auditor_and_section_3_rob_table(self):
         """BaselinePaperQualityAuditor evaluates papers and renders markdown matrix table in Section 3."""

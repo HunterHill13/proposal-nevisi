@@ -386,7 +386,7 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
     },
     "pancreatitis": {
         "mesh": "Pancreatitis",
-        "synonyms": ["acute pancreatitis", "chronic pancreatitis"],
+        "synonyms": ["pancreatitis", "acute pancreatitis", "chronic pancreatitis"],
         "category": "disease"
     },
     "ibs": {
@@ -513,11 +513,6 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
     "insulin_resistance": {
         "mesh": "Insulin Resistance",
         "synonyms": ["insulin resistance", "HOMA-IR", "impaired insulin sensitivity"],
-        "category": "disease"
-    },
-    "pancreatitis": {
-        "mesh": "Pancreatitis",
-        "synonyms": ["pancreatitis", "acute pancreatitis", "chronic pancreatitis"],
         "category": "disease"
     },
     "diabetes_mellitus": {
@@ -693,11 +688,7 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
         "synonyms": ["cost-effectiveness analysis", "ICER", "economic evaluation"],
         "category": "health_economics"
     },
-    "out_of_pocket": {
-        "mesh": "Health Expenditures",
-        "synonyms": ["out-of-pocket payment", "direct medical costs", "OOP"],
-        "category": "health_economics"
-    },
+    # Removed duplicate "out_of_pocket" entry (already covered by "health_expenditures")
 
     # =========================================================================
     # 19. ADVANCED DIAGNOSTICS & IMAGING
@@ -1008,7 +999,7 @@ class MeSHQueryExpander:
         b3_cats = {"mechanism", "diagnostic", "delivery"}
 
         b1_terms: List[str] = []
-        b2_terms: List[str] = []
+        b2_groups: List[List[str]] = []
         b3_terms: List[str] = []
         seen_meshes = set()
         seen_raw = set()
@@ -1024,7 +1015,7 @@ class MeSHQueryExpander:
             if cat in b1_cats:
                 b1_terms.extend(terms)
             elif cat in b2_cats:
-                b2_terms.extend(terms)
+                b2_groups.append(terms)
             else:
                 b3_terms.extend(terms)
 
@@ -1046,7 +1037,7 @@ class MeSHQueryExpander:
                     if cat in b1_cats:
                         b1_terms.extend(terms)
                     elif cat in b2_cats:
-                        b2_terms.extend(terms)
+                        b2_groups.append(terms)
                     else:
                         b3_terms.extend(terms)
             elif cls._is_valid_query_token(ag_clean):
@@ -1058,24 +1049,44 @@ class MeSHQueryExpander:
                 if cls._is_valid_query_token(tok) and tok.lower() not in seen_raw:
                     candidate_tokens.append(tok)
 
-        for tok in candidate_tokens[:3]:
+        MAX_CANDIDATE_TOKENS = 10
+        # Prioritize multi-word / longer specific biomedical phrases before single tokens
+        prioritized_tokens = sorted(
+            dict.fromkeys(candidate_tokens),
+            key=lambda t: (-len(t.split()), -len(t)),
+        )
+        selected_tokens = prioritized_tokens[:MAX_CANDIDATE_TOKENS]
+
+        for tok in selected_tokens:
             tok_l = tok.lower()
             if tok_l in seen_raw:
                 continue
             seen_raw.add(tok_l)
             agent_terms = [f'"{tok}"[Title/Abstract]']
-            if not b2_terms:
-                b2_terms.extend(agent_terms)
+            if len(b2_groups) < 2:
+                b2_groups.append(agent_terms)
             elif not b3_terms:
                 b3_terms.extend(agent_terms)
             else:
-                b2_terms.extend(agent_terms)
+                b2_groups[-1].extend(agent_terms)
 
         blocks = []
-        for bucket in (b1_terms, b2_terms, b3_terms):
-            deduped = list(dict.fromkeys(bucket))
-            if deduped:
-                blocks.append("(" + " OR ".join(deduped) + ")")
+        if b1_terms:
+            blocks.append("(" + " OR ".join(dict.fromkeys(b1_terms)) + ")")
+        if len(b2_groups) >= 2 and (not b1_terms or not b3_terms):
+            # Keep distinct interventions in separate AND-joined blocks within the <=3 block cap
+            for grp in b2_groups[:2]:
+                deduped_g = list(dict.fromkeys(grp))
+                if deduped_g:
+                    blocks.append("(" + " OR ".join(deduped_g) + ")")
+            if b3_terms:
+                blocks.append("(" + " OR ".join(dict.fromkeys(b3_terms)) + ")")
+        else:
+            b2_flat = [t for grp in b2_groups for t in grp]
+            for bucket in (b2_flat, b3_terms):
+                deduped = list(dict.fromkeys(bucket))
+                if deduped:
+                    blocks.append("(" + " OR ".join(deduped) + ")")
 
         if not blocks:
             raise UnmappedTopicKeywordsError(
@@ -1307,11 +1318,22 @@ class MeSHQueryExpander:
         }
 
     @classmethod
-    def to_scopus_wos_portable_query(cls, pubmed_query: str) -> str:
+    def to_europe_pmc_query(cls, pubmed_query: str) -> str:
+        """Converts PubMed-tagged Boolean query into Europe PMC syntax."""
+        q = str(pubmed_query or "").strip()
+        if not q:
+            return ""
+        q = re.sub(r'"([^"]+)"\s*\[MeSH\s*Terms\]', r'MESH:"\1"', q, flags=re.IGNORECASE)
+        q = re.sub(r'"([^"]+)"\s*\[Title/Abstract\]', r'(TITLE:"\1" OR ABSTRACT:"\1")', q, flags=re.IGNORECASE)
+        q = re.sub(r'\[(?:MeSH\s*Terms|MeSH|Title/Abstract|tiab|Publication\s*Type|pt|tw|All\s*Fields)\]', '', q, flags=re.IGNORECASE)
+        return re.sub(r'\s{2,}', ' ', q).strip()
+
+    @classmethod
+    def to_scopus_wos_portable_query(cls, pubmed_query: str, target_db: str = "scopus") -> str:
         """
-        Strips PubMed-specific field tags ([MeSH Terms], [tiab], [pt], etc.)
-        while preserving parenthesized Boolean structure, wildcards, and explicit
-        AND/OR/NOT operators for Scopus and Web of Science portability.
+        Strips PubMed-specific field tags ([MeSH Terms], [tiab], [pt], etc.) and
+        wraps parenthesized Boolean clauses with Scopus TITLE-ABS-KEY(...) or
+        Web of Science TS=(...) field tags.
         """
         portable = re.sub(
             r'\[(?:MeSH\s*Terms|MeSH|Title/Abstract|tiab|Publication\s*Type|pt|tw|All\s*Fields)\]',
@@ -1320,7 +1342,12 @@ class MeSHQueryExpander:
             flags=re.IGNORECASE,
         )
         portable = re.sub(r'\s{2,}', ' ', portable).strip()
-        return portable
+        if not portable:
+            return ""
+        db = (target_db or "scopus").strip().lower()
+        if db in ("wos", "web_of_science", "webofscience"):
+            return f"TS=({portable})"
+        return f"TITLE-ABS-KEY({portable})"
 
     @classmethod
     def validate_cross_database_portability(cls, query: str) -> Dict[str, Any]:
@@ -1443,5 +1470,42 @@ class MeSHQueryExpander:
             "is_symmetrical": len(missing) == 0,
             "path1_block1_terms": p1_terms,
             "path2_block1_terms": p2_terms,
+            "missing_block1_terms": missing,
             "missing_from_path2_block1": missing,
         }
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    import argparse
+    import json
+    parser = argparse.ArgumentParser(description="Zero-Token MeSH Query Expander CLI")
+    parser.add_argument("--topic", required=True, help="Research topic")
+    parser.add_argument("--keywords", nargs="*", default=[], help="Optional keywords list")
+    parser.add_argument("--json", action="store_true", help="Emit JSON output")
+    args = parser.parse_args(argv)
+
+    t1 = MeSHQueryExpander.build_tier1_precision_mesh_query(args.topic, args.keywords or None)
+    t2 = MeSHQueryExpander.build_tier2_fallback_query(args.topic, args.keywords or None)
+    found = MeSHQueryExpander.build_foundational_complementary_query(args.topic, args.keywords or None)
+    epmc = MeSHQueryExpander.to_europe_pmc_query(t1)
+    scopus = MeSHQueryExpander.to_scopus_wos_portable_query(t1, target_db="scopus")
+    wos = MeSHQueryExpander.to_scopus_wos_portable_query(t1, target_db="wos")
+    payload = {
+        "tier1_mesh_query": t1,
+        "tier2_fallback_query": t2,
+        "foundational_complementary_query": found,
+        "europe_pmc_query": epmc,
+        "scopus_portable_query": scopus,
+        "wos_portable_query": wos,
+        "last_query_warnings": list(getattr(MeSHQueryExpander, "last_query_warnings", []) or []),
+    }
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        for k, v in payload.items():
+            print(f"{k}: {v}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

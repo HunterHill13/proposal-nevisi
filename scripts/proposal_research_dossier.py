@@ -68,8 +68,11 @@ class ProposalResearchDossier:
         self.literature_evidence: List[Dict[str, Any]] = []
         self.literature_rob_evaluations: List[Dict[str, Any]] = []
         self.contradictory_evidence: List[Dict[str, Any]] = []
+        self.contradiction_status: str = ""
+        self.quarantined_records: List[Dict[str, Any]] = []
         self.limitations_and_boundaries: List[str] = []
         self.negative_search_strategy: Optional[str] = None
+        self.negative_search_verification: Dict[str, Any] = {}
         self.audit_report: Optional[Dict[str, Any]] = None
 
     def set_negative_search_strategy(self, query_log: str) -> None:
@@ -104,8 +107,8 @@ class ProposalResearchDossier:
         sample_size_formula: str,
         target_n: Optional[int] = None,
         statistical_test: str = "",
-        alpha: float = 0.05,
-        power: float = 0.80
+        alpha: Optional[float] = 0.05,
+        power: Optional[float] = 0.80
     ) -> None:
         """Sets the core invariant links between design, endpoints, and statistics."""
         if self.is_sealed:
@@ -279,8 +282,11 @@ class ProposalResearchDossier:
             "literature_evidence": self.literature_evidence,
             "literature_rob_evaluations": self.literature_rob_evaluations,
             "contradictory_evidence": self.contradictory_evidence,
+            "contradiction_status": self.contradiction_status,
+            "quarantined_records": self.quarantined_records,
             "limitations_and_boundaries": self.limitations_and_boundaries,
             "negative_search_strategy": self.negative_search_strategy,
+            "negative_search_verification": self.negative_search_verification,
             "negative_findings_caveat": self.negative_findings_caveat,
             "executed_queries": self.executed_queries,
             "audit_report": self.audit_report

@@ -1,0 +1,21 @@
+{
+  "tier_fast_cheap": {
+    "tasks": [
+      "relevance_screening",
+      "rcs_scoring",
+      "evidence_card_extraction",
+      "json_normalization"
+    ],
+    "recommended_class": "flash / haiku / mini"
+  },
+  "tier_reasoning_strong": {
+    "tasks": [
+      "stage1_synthesis_spec",
+      "final_persian_drafting",
+      "section_surgical_patching",
+      "scientific_methodology_critic",
+      "claim_evidence_entailment_auditor"
+    ],
+    "recommended_class": "pro / opus / sonnet"
+  }
+}

@@ -1036,8 +1036,19 @@ def build_final_audit_report_json(
         and (audit_mode == "PROGRAMMATIC_PRECHECK_ONLY" or (citation_verdict == "PASS" and auditor_verdict == "PASS"))
     )
     payload = {
-        "engine_version": "14.3.0",
+        "schema_version": "2.0",
+        "engine_version": "14.3.8",
         "audit_mode": audit_mode,
+        "weighted_score": eff_score,
+        "blocker_count": sum(
+            1 for r in res.reviewer_results.values()
+            for f in r.findings
+            if str(getattr(f, "severity", "")).lower() in {"blocker", "critical", "fatal"}
+        ),
+        "approved": bool(can_deliver),
+        "stop_reason": eff_verdict,
+        "sections_to_patch": [],
+        "defects": [],
         "stage_a_sro_summary": {
             "overall_score": eff_score,
             "verdict": eff_verdict,

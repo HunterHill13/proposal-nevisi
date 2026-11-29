@@ -6,7 +6,11 @@ This document preserves the comprehensive architectural milestones, version hist
 
 ## Complete Version History
 
-### Version 14.1.0 (Current Release)
+### Version 14.3.8 (Current Release)
+- **Unified 3-Layer Lean Verification Architecture:** Eliminated split-brain documentation between `SKILL.md`, `plugin_rules_AGENTS.md`, `AUDIT_REPORT_SCHEMA.json` (v2.0), and `agents/professor-namoosi.md` (`stage1_research` -> `stage2_drafting` -> `stage3_critique` with `MAX_REVISION_ROUNDS = 2`).
+- **Fail-Closed Gates & Pipeline Wiring:** Hardened `sro_aggregator.py`, `deterministic_proposal_gate.py`, `verify_biostatistics.py`, `docx_builder.py`, `citation_graph_engine.py`, `biomedical_concept_graph.py`, and `run_research_pipeline.py` (including full `narrative_review` support, `TokenTracker`, and `relevance_screener`).
+
+### Version 14.1.0
 - **Full English Directive Standard:** All agent manifests, operational guidelines, and core skill directives rewritten in 100% professional English for superior model instruction following.
 - **Biostatistical Verification Hardening (`verify_biostatistics.py`):** Replaced hardcoded sample size constants with dynamic parametric calculations across 6 study archetypes. Unknown or unsupported study families strictly return `UNVERIFIED` with diagnostic guidance.
 - **Native Recursive OMML Builder:** Built-in recursive fraction (`<m:f>`) and radical (`<m:rad>`) OMML parser in `NativeOmmlMathEngine`, guaranteeing zero raw text leakage even without external conversion libraries.
