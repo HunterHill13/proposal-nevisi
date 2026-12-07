@@ -91,9 +91,18 @@
             "type": "string"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       }
-    }
+    },
+    "passed": { "type": "boolean" },
+    "total_defects": { "type": "integer", "minimum": 0 },
+    "audit_mode": { "type": "string" },
+    "stage_a_sro_summary": { "type": "object" },
+    "stage_b_citation_verifier": { "type": "object" },
+    "stage_b_final_auditor": { "type": "object" },
+    "hard_constraints": { "type": "object" },
+    "final_verdict": { "type": "string" },
+    "can_deliver_gate_2": { "type": "boolean" }
   },
-  "additionalProperties": true
+  "additionalProperties": false
 }

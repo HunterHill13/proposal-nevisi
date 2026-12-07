@@ -1,6 +1,6 @@
 ---
 name: proposal-nevisi
-description: Autonomous Medical Research Proposal Writing Engine (v14.3.9) featuring a 3-Layer Lean Verification Architecture, 7-Archetype Polymorphism (+ Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
+description: Autonomous Medical Research Proposal Writing Engine (v14.3.9) featuring a 3-Layer Lean Verification Architecture, 9-Archetype Polymorphism (including Narrative Review & Usability), Native OMML Math Engine, and Two-Gate Review Protocol.
 version: 14.3.9
 ---
 
@@ -8,7 +8,7 @@ version: 14.3.9
 
 `proposal-nevisi` is an autonomous scientific engineering skill designed to generate publication-grade, evidence-grounded medical research proposals adhering to the 28 canonical sections of the Iranian Ministry of Health (*Pajooheshyar*) portal.
 
-The engine integrates real-time biomedical literature retrieval (PubMed, Europe PMC, OpenAlex), mathematical formula compilation via native Office Math Markup Language (OMML), a 7-archetype study design polymorphism matrix (including PRISMA-ScR/JBI Scoping Reviews plus Usability evaluation), and a 3-layer lean verification pipeline (deterministic Python gate, two parallel context-sliced zero-context critics, and zero-token Python SRO aggregation).
+The engine integrates real-time biomedical literature retrieval (PubMed, Europe PMC, OpenAlex), mathematical formula compilation via native Office Math Markup Language (OMML), a 9-archetype study design polymorphism matrix (including PRISMA-ScR/JBI Scoping Reviews, SANRA 2019 Narrative Reviews, and Usability evaluation), and a 3-layer lean verification pipeline (deterministic Python gate, two parallel context-sliced zero-context critics, and zero-token Python SRO aggregation).
 
 ---
 
@@ -35,6 +35,7 @@ The engine integrates real-time biomedical literature retrieval (PubMed, Europe 
 │  Stage 2: Drafting & OMML Build (playbooks/stage2)     │
 │  - python scripts/run_research_pipeline.py --spec-file │
 │  - Render 28 Canonical Pajooheshyar Sections           │
+│  - validate_blueprint.py (CLAIM_AND_DESIGN_BLUEPRINT)  │
 │  - section_patcher.py -> proposal_sections.json        │
 │  - docx_builder.py + DOCX_INSPECTION_REPORT.json       │
 │  - native_omml_math_engine.py (<m:f>, <m:rad>, <m:d>)  │
@@ -44,8 +45,9 @@ The engine integrates real-time biomedical literature retrieval (PubMed, Europe 
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │  Stage 3: 3-Layer Lean Critique (playbooks/stage3)     │
-│  - Layer 1 (0 Tokens): deterministic_proposal_gate.py  │
-│    -> DETERMINISTIC_GATE_REPORT.json                   │
+│  - Layer 1 & 1.5 (0 Tokens): deterministic_proposal_gate│
+│    + numeric_entailment_gate.py                        │
+│  - context_slicer.py -> CRITIC_SLICE_METHODOLOGY/EVID. │
 │  - Layer 2 (2 Parallel Sliced Critics, Defect-Only):   │
 │    1. agents/scientific-methodology-critic.md          │
 │    2. agents/claim-evidence-entailment-auditor.md      │
@@ -84,16 +86,17 @@ Before executing any generation pipeline, the agent must interact with the user 
 6. Save the gathered metadata to `PROPOSAL_SPEC.json`.
 
 ### Stage 2: Proposal Drafting & Native OMML Compilation (`playbooks/stage2_drafting.md`)
+Before drafting Persian prose, validate `CLAIM_AND_DESIGN_BLUEPRINT.json` against `EVIDENCE_CARDS.json` via `scripts/validate_blueprint.py`.
 The proposal is generated strictly across the **28 Canonical Pajooheshyar Sections** (see `docs/STANDARDS_REFERENCE.md` for section definitions) and persisted in `proposal_sections.json` via `scripts/section_patcher.py`.
 - **Mathematical Equations:** Sample size formulas and statistical equations must be compiled into native Word OMML via `scripts/native_omml_math_engine.py`. Raw LaTeX strings (e.g., `\frac{...}{...}`) are strictly prohibited in the final `.docx` (enforced by `HARD-05`).
 - **Visual Design:** Governed by `scripts/docx_builder.py`, enforcing Dubai 10.5pt font, `#1A365D` headers, metadata-driven cover tables, zero soft line breaks, and table pagination tags (`<w:tblHeader/>`, `<w:cantSplit/>`).
 
 ### Stage 3: 3-Layer Lean Critique & Surgical Patching (`playbooks/stage3_critique.md`)
 Verification runs in 3 token-efficient layers:
-1. **Layer 1 (Zero-Token Deterministic Python Gate):** Run `scripts/deterministic_proposal_gate.py` to emit `DETERMINISTIC_GATE_REPORT.json`. Do NOT invoke LLM critics until all deterministic blockers (28 SSOT sections, Vancouver order & 6-author format, ZWNJ/Persian typography, Section 11 variable table, Section 22 biostatistics parity vs `BIOSTATS_REPORT.json`, balanced LaTeX/OMML, `HARD-04` domain contamination, AI clichés) are resolved.
+1. **Layer 1 & 1.5 (Zero-Token Deterministic Python Gates):** Run `scripts/deterministic_proposal_gate.py` (`DETERMINISTIC_GATE_REPORT.json`) and `scripts/numeric_entailment_gate.py` (Layer 1.5 numeric entailment against `EVIDENCE_CARDS.json`). Do NOT invoke LLM critics until all deterministic blockers (28 SSOT sections, Vancouver order & 6-author format, ZWNJ/Persian typography, Section 11 variable table, Section 22 biostatistics parity vs `BIOSTATS_REPORT.json`, balanced LaTeX/OMML, `HARD-04` domain contamination, AI clichés) are resolved.
 2. **Layer 2 (2 Parallel Zero-Context Critics — Context-Sliced, Defect-Only JSON):**
-   Invoke ONLY these 2 parallel subagents (NEVER pass `EVIDENCE_LEDGER.json`, `SOURCE_REGISTRY.json`, or `PROPOSAL_RESEARCH_DOSSIER.json` to any LLM):
-   - `agents/scientific-methodology-critic.md` (`scientific-methodology-critic`): Audits Sections `1, 2, 4, 5, 6-9, 11-27` against `BIOSTATS_REPORT.json` and compact `PROPOSAL_SPEC.json`.
+   Slice context first via `scripts/context_slicer.py` (`CRITIC_SLICE_METHODOLOGY.json`, `CRITIC_SLICE_EVIDENCE.json`), then invoke ONLY these 2 parallel subagents (NEVER pass `EVIDENCE_LEDGER.json`, `SOURCE_REGISTRY.json`, or `PROPOSAL_RESEARCH_DOSSIER.json` to any LLM):
+   - `agents/scientific-methodology-critic.md` (`scientific-methodology-critic`): Audits Sections `1, 2, 4, 5, 6-10, 11-27` against `BIOSTATS_REPORT.json` and compact `PROPOSAL_SPEC.json`.
    - `agents/claim-evidence-entailment-auditor.md` (`claim-evidence-entailment-auditor`): Audits Sections `2, 3, 4, 28` against `EVIDENCE_CARDS.json` ($\le 6,000$ tokens).
 3. **Layer 3 (Zero-Token Python SRO Aggregator & Surgical Patching):**
    - Run `scripts/sro_aggregator.py` to compute the weighted NIH score (`1.0–9.0`), deduplicate defects, and emit `REVISION_PATCH_PLAN.json`.
@@ -122,8 +125,11 @@ Deliver the verified artifacts in `output/[topic_slug]/`:
 | `core_policies.py` | Single Source of Truth (`SECTION_SPECS`, `parse_proposal_sections`, `normalize_digits_to_ascii`, `classify_study_archetype`, `ENGINE_VERSION`). |
 | `docx_builder.py` | Official Word (.docx) compiler with dynamic cover metadata, Pajooheshyar stylesheet, Dubai font, and table/OMML inspection. |
 | `native_omml_math_engine.py` | Converts LaTeX math expressions into native Office Math Markup Language (`<m:oMath>`, `<m:f>`, `<m:rad>`). |
-| `verify_biostatistics.py` | Parametrically verifies sample size equations across all 7 canonical archetypes + usability; emits `BIOSTATS_REPORT.json`; fails closed as `UNVERIFIED` on unknown designs. |
-| `mesh_query_expander.py` | Maps clinical keywords across 123 MeSH thesaurus entries (122 unique MeSH descriptors) in 8 categories (`<= 3` top-level `AND` blocks), plus 2-block foundational complementary queries. |
+| `verify_biostatistics.py` | Parametrically verifies sample size equations across all 9 canonical archetypes; emits `BIOSTATS_REPORT.json`; fails closed as `UNVERIFIED` on unknown designs. |
+| `mesh_query_expander.py` | Maps clinical keywords across 123 MeSH thesaurus entries (123 unique MeSH descriptors) in 8 categories (`<= 3` top-level `AND` blocks), plus 2-block foundational complementary queries. |
+| `context_slicer.py` | Zero-token context slicer generating `CRITIC_SLICE_METHODOLOGY.json`, `CRITIC_SLICE_EVIDENCE.json`, and `SURGICAL_PATCH_CONTEXT.json`. |
+| `numeric_entailment_gate.py` | Layer 1.5 zero-token numeric entailment gate verifying numbers in cited Sections 2–4 sentences against `EVIDENCE_CARDS.json` via `CITATION_MAP.json`. |
+| `validate_blueprint.py` | Zero-token English-first validator for `CLAIM_AND_DESIGN_BLUEPRINT.json` before Persian drafting. |
 | `relevance_screener.py` | Deterministic PRISMA-aligned screening of retrieved literature before dossier/card assembly. |
 | `build_evidence_cards.py` | Compiles compact, token-bounded `EVIDENCE_CARDS.json` for zero-context entailment auditing. |
 | `deterministic_proposal_gate.py` | Layer 1 zero-token gate emitting `DETERMINISTIC_GATE_REPORT.json`. |
@@ -141,7 +147,7 @@ Deliver the verified artifacts in `output/[topic_slug]/`:
 
 ## 4. Test Suite & Validation Commands
 
-All core functionality is covered by regression tests in `tests/` (620+ tests):
+All core functionality is covered by regression tests in `tests/` (724 tests):
 
 ```bash
 # Run the complete test suite

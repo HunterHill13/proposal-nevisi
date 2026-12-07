@@ -1,6 +1,6 @@
 # Exhaustive Research Report: Academic Citation Graph Networks, Semantic Literature Discovery Engines, and Biomedical Concept Graph Architectures
 
-**Target File for Persistence:** `g:\دانشگاه\پژوهش\طرح1\.agents\skills\proposal-nevisi\docs\LITERATURE_CITATION_GRAPH_AND_DISCOVERY_RESEARCH.md`
+**Target File for Persistence:** `docs/LITERATURE_CITATION_GRAPH_AND_DISCOVERY_RESEARCH.md`
 **Author:** Subagent Research Specialist (`proposal-nevisi` Cognitive Subagent Engine)
 **Date:** October 2026
 **Status:** Publication-Grade Comprehensive Report (Ready for Direct Commit / File Write)
@@ -587,7 +587,7 @@ To preserve the uncompromising rigor of `proposal-nevisi`, the citation graph is
 
 ## 5. Complete Production-Grade Python Implementation (`citation_graph_engine.py`)
 
-Below is the complete, dependency-free reference implementation designed to drop directly into `g:\دانشگاه\پژوهش\طرح1\.agents\skills\proposal-nevisi\scripts\citation_graph_engine.py`. It uses only the Python standard library, with graceful optional fallback to `networkx` if available.
+Below is the complete, dependency-free reference implementation designed to drop directly into `scripts/citation_graph_engine.py`. It uses only the Python standard library, with graceful optional fallback to `networkx` if available.
 
 ```python
 #!/usr/bin/env python3

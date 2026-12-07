@@ -224,6 +224,7 @@ class TestV121MultiDomainPolymorphism(unittest.TestCase):
             spec_payload = {
                 "topic": "بررسی هزینه‌های کمرشکن سلامت (CHE) و پرداخت از جیب (OOP) در بیماران مبتلا به سرطان در ایران",
                 "keywords": ["CHE", "Out-of-Pocket", "Cancer", "Iran"],
+                "statistical_parameters": {"p": 0.285, "d": 0.05, "alpha": 0.05},
                 "studies": [
                     {
                         "pmid": "38111111",

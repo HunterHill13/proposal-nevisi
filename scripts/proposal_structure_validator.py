@@ -95,7 +95,7 @@ class ProposalStructureValidator:
         sec_28_match = re.search(r"(?:^|\n)##?\s*(?:28|۲۸)[\.\-:]?\s*(?:منابع|references)", text, re.IGNORECASE)
         if sec_28_match:
             sec_28_text = text[sec_28_match.end():]
-        ref_entries = re.findall(r'(?:^|\n)\s*\[\s*\d+\s*\]', sec_28_text)
+        ref_entries = re.findall(r'(?:^|\n)\s*(?:\[\s*\d+\s*\]|\d+\.\s+)', sec_28_text)
         ref_count = len(ref_entries)
 
         ref_count_valid = True
@@ -225,7 +225,7 @@ class ProposalStructureValidator:
         sec_14_match = re.search(r"(?:^|\n)##?\s*(?:14|۱۴)[\.\-:]?\s*(?:منابع|فهرست\s*منابع|references)", text, re.IGNORECASE)
         if sec_14_match:
             sec_14_text = text[sec_14_match.end():]
-        ref_entries = re.findall(r'(?:^|\n)\s*\[\s*\d+\s*\]', sec_14_text)
+        ref_entries = re.findall(r'(?:^|\n)\s*(?:\[\s*\d+\s*\]|\d+\.\s+)', sec_14_text)
         ref_count = len(ref_entries)
         
         ref_count_valid = True
@@ -388,8 +388,8 @@ class ProposalStructureValidator:
                     continue
                 sec_low = sec_txt.lower()
                 for stale_term in excluded_terms:
-                    idx = sec_low.find(stale_term.lower())
-                    if idx != -1:
+                    for m_st in re.finditer(re.escape(stale_term.lower()), sec_low):
+                        idx = m_st.start()
                         prefix = sec_low[max(0, idx - 25):idx]
                         if negation_prefix_re.search(prefix):
                             continue
@@ -399,6 +399,7 @@ class ProposalStructureValidator:
                             "stale_term": stale_term,
                             "section": sec_num,
                         })
+                        break
 
         return {
             "is_consistent": len(drifts) == 0,
@@ -410,14 +411,19 @@ class ProposalStructureValidator:
     def check_temporal_and_structural_parity(
         cls,
         proposal_text: str,
-        current_year_gregorian: int = 2026,
-        current_year_jalali: int = 1405,
+        current_year_gregorian: Optional[int] = None,
+        current_year_jalali: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Temporal & Structural Parity Gate:
         1. Flags past absolute calendar years used as search-end cutoffs in prospective protocols (Sec 13/14/27).
         2. Checks Section 12 Gantt phase count vs Section 27 execution step count parity.
         """
+        import datetime as _dt
+        if current_year_gregorian is None:
+            current_year_gregorian = _dt.date.today().year
+        if current_year_jalali is None:
+            current_year_jalali = current_year_gregorian - 621
         from core_policies import parse_proposal_sections
         sections = parse_proposal_sections(proposal_text or "")
         issues: List[Dict[str, Any]] = []

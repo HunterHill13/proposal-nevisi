@@ -26,6 +26,7 @@ SUPPORTED_FRAMEWORKS = [
     "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
     "EPIDEMIOLOGICAL_OBSERVATIONAL",
     "SCOPING_REVIEW",
+    "NARRATIVE_REVIEW",
     "USABILITY_AND_DIGITAL_HEALTH"
 ]
 
@@ -161,6 +162,9 @@ class ResearchProblemModel:
             ev_questions.append({"category": "SAFETY", "question": f"What are the serious adverse events, incidence of toxicities, and discontinuation rates associated with {agt_str}?"})
             ev_questions.append({"category": "DOSE_AND_DURATION", "question": f"What is the optimal therapeutic dosage, administration schedule, and treatment duration for {agt_str}?"})
             ev_questions.append({"category": "COMPARATIVE_EFFECTIVENESS", "question": f"How does the clinical efficacy of {agt_str} compare against current standard-of-care comparators?"})
+        elif self.framework == "NARRATIVE_REVIEW":
+            ev_questions.append({"category": "NARRATIVE_SYNTHESIS", "question": f"What are the major conceptual themes and empirical findings regarding {agt_str} in {cond} under SANRA 2019 criteria?"})
+            ev_questions.append({"category": "CONCORDANCE_VS_DISCORDANCE", "question": f"How do concordant and discordant findings across key peer-reviewed studies reconcile for {agt_str}?"})
         elif self.framework in ["SCOPING_REVIEW", "EVIDENCE_SYNTHESIS"]:
             ev_questions.append({"category": "PCC_MAPPING", "question": f"What primary evidence exists mapping {agt_str} across {system} for {cond} within the PRISMA-ScR/JBI framework?"})
             ev_questions.append({"category": "INTER_RATER_AGREEMENT", "question": f"What reporting consistency, outcome metrics, and methodological gaps characterize existing studies of {agt_str}?"})
@@ -205,6 +209,8 @@ class ProblemModelBuilder:
     def infer_framework(domain: str, title: str, system_type: str) -> str:
         """Dynamically determines the appropriate framework without forcing PICO."""
         title_lower = title.lower()
+        if "narrative review" in title_lower or "sanra" in title_lower or "مرور روایتی" in title_lower or "مرور روایی" in title_lower:
+            return "NARRATIVE_REVIEW"
         if "scoping review" in title_lower or "systematic review" in title_lower or "prisma-scr" in title_lower or "jbi" in title_lower or "مرور دامنه‌ای" in title_lower or "سنتز شواهد" in title_lower:
             return "SCOPING_REVIEW"
         if "usability" in title_lower or "digital health" in title_lower or "کاربردپذیری" in title_lower or system_type == "DIGITAL_HEALTH_USERS":

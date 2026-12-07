@@ -103,15 +103,12 @@ class TestV1431Hotfix(unittest.TestCase):
             self.assertIn("Narrative Review", summary_vals)
             self.assertIn("SANRA", summary_vals)
 
-            # Word-safe truncation check: truncated location must end cleanly with "..."
-            # and must not cut a word mid-token before "..."
+            # Clean cover location check: must NEVER append "..." or "…" (prevents self-failing HARD-07)
             loc_rendered = next((v for k, v in summary.items() if "محل" in k), "")
-            self.assertTrue(loc_rendered.endswith("..."))
-            prefix = loc_rendered[:-3].rstrip()
-            self.assertTrue(long_location.startswith(prefix))
-            # Next char in long_location after prefix must be whitespace or punctuation
-            if len(prefix) < len(long_location):
-                self.assertIn(long_location[len(prefix)], (" ", "\u200c", "،", ","))
+            self.assertFalse(loc_rendered.endswith("..."))
+            self.assertFalse(loc_rendered.endswith("…"))
+            self.assertEqual(report["cover_truncated_fields"], [])
+            self.assertTrue(long_location.startswith(loc_rendered.rstrip("؛;—-،,")))
 
 
 if __name__ == "__main__":

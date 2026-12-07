@@ -135,7 +135,7 @@ class MockGrantReviewPanel:
         21: "تعیین ابزار گردآوری",
         22: "حجم نمونه و روش محاسبه آن",
         23: "روش تجزیه و تحلیل داده",
-        24: "ملاحظلات اخلاقی در صورت نیاز",
+        24: "ملاحظات اخلاقی در صورت نیاز",
         25: "نحوه رعایت نکات امنیتی و حفاظت پروژه در صورت نیاز",
         26: "مشکلات و محدودیت ها",
         27: "روش انجام طرح، شیوه اجرایی مراحل طرح و چگونگی جمع آوری اطلاعات",
@@ -148,8 +148,12 @@ class MockGrantReviewPanel:
         from core_policies import parse_proposal_sections as _ssot_parse
         sections_map = _ssot_parse(proposal_input)
 
-        # If 14-section proposal, map methodology subsections from Section 13
-        if sections_map and max(sections_map.keys()) <= 14:
+        # If 14-section proposal, map methodology subsections from Section 13 only when genuinely 14-section format
+        is_genuine_14 = isinstance(proposal_input, str) and bool(
+            re.search(r'(?:^|\n)###\s*13-\d+', proposal_input)
+            or re.search(r'(?:^|\n)##?\s*(?:14|۱۴)[\.\-:]?\s*(?:منابع|فهرست\s*منابع|references)', proposal_input, re.IGNORECASE)
+        )
+        if sections_map and max(sections_map.keys()) <= 14 and is_genuine_14:
             s13_text = sections_map.get(13, "")
             for sec_idx in range(15, 28):
                 if sec_idx not in sections_map:
@@ -204,7 +208,7 @@ class MockGrantReviewPanel:
             ]
             if any(k in s2 for k in valid_globocan_2022_markers):
                 strengths.append("آمار اپیدمیولوژیک با دقت عددی کامل از آخرین گزارش رسمی GLOBOCAN 2022 (Bray et al. 2024) استخراج گردیده است.")
-            else:
+            elif any(c_kw in s2_lower for c_kw in ("ریه", "پستان", "کولورکتال", "پروستات", "معده", "کبد", "lung", "breast", "colorectal", "prostate", "stomach", "gastric", "liver")):
                 weaknesses.append("GLOBOCAN_CASE_DEATH_CHECKSUM_ERROR: در استناد به گزارش GLOBOCAN، ارقام دقیق گزارش رسمی ۲۰۲۲ (Bray et al., 2024) متناسب با ارگان هدف درج نشده است.")
                 score += 0.5
             s28 = sections.get(28, "").lower()
@@ -235,7 +239,7 @@ class MockGrantReviewPanel:
 
         # Section 3 Semantic Drift / Cross-Model Overgeneralization Audit
         s1 = sections.get(1, "")
-        if any(cancer in s1 for cancer in ["ریه", "نئوپلاسم", "تومور", "سرطان"]) and "پستان" not in s1 and any(other in s3 for other in ["پستان", "ido1", "ماکروفاژ"]):
+        if ("پستان" in s1 and "ریه" in s3 and "پستان" not in s3) or ("ریه" in s1 and "پستان" in s3 and "ریه" not in s3):
             # Check if text acknowledges the distinct model or falsely extrapolates
             if not any(ack in s3 for ack in ["مدل دیگر", "مبنای نظری", "شاهد کمکی", "شاهد موازی", "مدل تجربی دیگر"]):
                 critical_flaws.append("SEMANTIC_DRIFT_CROSS_MODEL_OVERGENERALIZATION: انتساب غیرمستند نتایج مطالعات سایر بافت‌ها/بیماری‌ها به مدل اختصاصی طرح؛ شواهد به دست آمده از سایر سیستم‌ها باید صراحتاً به عنوان مبنای نظری و موازی معرفی شوند نه اثبات تجربی مستقیم بر روی مدل هدف.")
@@ -432,7 +436,10 @@ class MockGrantReviewPanel:
 
         s11 = sections.get(11, "")
         s11_lower = s11.lower()
-        has_var_roles = ("| مستقل |" in s11 or "متغیر مستقل" in s11) and ("| وابسته |" in s11 or "متغیر وابسته" in s11)
+        has_var_roles = (
+            (bool(re.search(r'\|\s*\*{0,2}مستقل', s11)) or "متغیر مستقل" in s11)
+            and (bool(re.search(r'\|\s*\*{0,2}وابسته', s11)) or "متغیر وابسته" in s11)
+        )
         if not has_var_roles and study_family in ("scoping_review", "narrative_review", "usability"):
             has_var_roles = (
                 any(k in s11_lower for k in ["مفهوم", "concept", "زمینه", "context", "جمعیت", "population", "کاربردپذیری", "مقیاس sus", "sanra", "محور", "شواهد", "مطالعه"])
@@ -460,12 +467,10 @@ class MockGrantReviewPanel:
             score += 1.5
 
         # 3. Assay Interference: Cell-Free Blank in MTT / CCK-8
-        if (is_in_vitro or is_in_vivo) and ("mtt" in methods_text or "cck-8" in methods_text) and not any(k in methods_text for k in ["cell-free blank", "بلانک بدون سلول", "کنترل بلانک", "بلانک", "کنترل"]):
-            critical_flaws.append("ASSAY_INTERFERENCE_DEFECT: عدم تعبیه کنترل در سنجش تترازولیوم؛ پلی‌ساکاریدها یا آنتی‌اکسیدان‌ها ممکن است مستقیماً نمک تترازولیوم را احیا کنند و سیتوتوکسیستی کاذب ایجاد نمایند.")
+        _blank_exempt_terms = ("cell-free", "cell free", "blank", "بلانک", "شاهد بدون سلول", "کنترل بدون سلول", "تداخل سنجش", "assay interference")
+        if (is_in_vitro or is_in_vivo) and ("mtt" in methods_text or "cck-8" in methods_text) and not any(k in methods_text for k in _blank_exempt_terms):
+            critical_flaws.append("ASSAY_INTERFERENCE_DEFECT: عدم تعبیه کنترل بلانک بدون سلول در سنجش تترازولیوم؛ پلی‌ساکاریدها یا آنتی‌اکسیدان‌ها ممکن است مستقیماً نمک تترازولیوم را احیا کنند و سیتوتوکسیستی کاذب ایجاد نمایند.")
             score += 1.2
-        elif (is_in_vitro or is_in_vivo) and ("mtt" in methods_text or "cck-8" in methods_text) and not any(k in methods_text for k in ["cell-free blank", "بلانک بدون سلول", "کنترل بلانک"]):
-            weaknesses.append("ASSAY_INTERFERENCE_ADVISORY: در سنجش‌های تترازولیوم، قید صریح کنترل بلانک بدون سلول (Cell-Free Blank) جهت کسر اثر مستقیم احیای شیمیایی مواد بر نمک تترازولیوم الزامی است.")
-            score += 0.3
 
         # 4. RoB-2 In Vitro Misapplication Guard
         full_text_lower = " ".join(sections.values()).lower()
@@ -524,9 +529,10 @@ class MockGrantReviewPanel:
         has_mead = "mead" in s22_lower or "resource equation" in s22_lower or "معادله مید" in s22 or "معادله تخصیص منابع" in s22
         if has_mead:
             # Check for B = 1 error when 3 block days are mentioned
-            claims_3days_b1 = any(k in s22 for k in ["۳ روز", "3 روز", "سه روز", "3 independent"]) and ("b = 1" in s22_lower or "b=1" in s22_lower)
+            s22_ascii = s22_lower.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
+            claims_3days_b1 = any(k in s22_ascii for k in ["3 روز", "سه روز", "3 independent"]) and ("b = 1" in s22_ascii or "b=1" in s22_ascii)
             if claims_3days_b1:
-                critical_flaws.append("BIOSTATISTICAL_BLOCK_DF_ERROR: در معادله تخصیص منابع مید (E = N - B - T)، با داشتن ۳ روز کاری مستقل، درجات آزادی بلوک B = k - 1 = 3 - 1 = 2 است نه ۱ (E = 30 - 2 - 9 = 19).")
+                critical_flaws.append("BIOSTATISTICAL_BLOCK_DF_ERROR: در معادله تخصیص منابع مید (E = N - B - T)، درجات آزادی بلوک برابر با B = k - 1 است نه ۱.")
                 score += 1.2
             
             # Check for conflating Mead with Statistical Power without separate power analysis
@@ -717,7 +723,8 @@ class MockGrantReviewPanel:
                 egm_dict = egm_res.to_dict()
                 # evaluations["EGM_STUDY_SECTION"] = egm_dict (Stored on PanelReviewResult.egm_study_section)
             except Exception as e:
-                pass
+                import warnings
+                warnings.warn(f"EGMStudySectionCoordinator review failed: {e}")
 
         return PanelReviewResult(
             overall_score=overall_score,
@@ -879,7 +886,8 @@ class MockGrantReviewPanel:
                 with open(egm_md_path, "w", encoding="utf-8") as f:
                     f.write(egm_md)
             except Exception as e:
-                pass
+                import warnings
+                warnings.warn(f"EGMStudySectionCoordinator review failed: {e}")
 
         return md_path, json_path
 

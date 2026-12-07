@@ -57,6 +57,7 @@
         "CLINICAL_TRIAL",
         "SCOPING_REVIEW",
         "NARRATIVE_REVIEW",
+        "NARRATIVE_REVIEW_SANRA",
         "USABILITY_AND_DIGITAL_HEALTH",
         "USABILITY"
       ]

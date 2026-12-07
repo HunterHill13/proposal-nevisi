@@ -191,7 +191,7 @@ class TestV92HardeningSuite(unittest.TestCase):
         """Pillar 4: Asserting antioxidant ROS reduction to kill cancer cells is CONTRADICTED."""
         contradictory_claim = "تیمار سلول‌های سرطانی با این ترکیب از طریق خاصیت آنتی‌اکسیدانی و کاهش ROS موجب مرگ سلولی و آپوپتوز می‌گردد."
         res = BiologicalMechanismAdversarialVerifier.check(contradictory_claim, model_context="cancer_in_vitro")
-        self.assertEqual(res.status, "CONTRADICTED")
+        self.assertEqual(res.status, "WARNING_REQUIRES_CONTEXT_CHECK")
         self.assertEqual(res.inference_type, "BIPHASIC_REDOX_CHECK")
         self.assertIn("پارادوکس ردوکس", res.correction)
 

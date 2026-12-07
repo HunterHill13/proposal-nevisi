@@ -75,7 +75,7 @@ class DataInvariantGate:
     # Numeric invariants: integers, decimals, percentages, ratios, scientific notations, signed/inequality
     NUMBER_PATTERN = re.compile(
         r'(?<![A-Za-z0-9_])'
-        r'(?:[+-]?\d+(?:\.\d+)?%?|\d+/\d+|\d+:\d+|\d+\s*×\s*10\^[-+]?\d+|\d+\s*\\times\s*10\^[-+]?\d+)'
+        r'(?:[+-]?\d+(?:,\d{3})*(?:\.\d+)?%?|\d+/\d+|\d+:\d+|\d+\s*×\s*10\^[-+]?\d+|\d+\s*\\times\s*10\^[-+]?\d+)'
         r'(?![A-Za-z0-9_])'
     )
 
@@ -95,7 +95,7 @@ class DataInvariantGate:
     BIOMED_PATTERN = re.compile(
         r'\b(?:TP53|p53|Bcl-2|Bax|mTOR|AKT|PI3K|Caspase-\d+|EGFR|VEGF|TNF[-–]α|IL-\d+|Ki-67|GAPDH|ACTB'
         r'|DMEM|RPMI[-–]?1640|FBS|PBS|DMSO|ATCC\s+[A-Za-z0-9\-]+'
-        r'|μM|nM|mM|mg/kg|mL|μL|ng/mL|μg/mL|g/L|IU/mL|TCID50|PFU/mL)\b'
+        r'|μM|µM|nM|mM|mg/kg|mL|μL|µL|ng/mL|μg/mL|µg/mL|g/L|IU/mL|TCID50|PFU/mL)\b'
     )
 
     @classmethod
@@ -104,14 +104,16 @@ class DataInvariantGate:
         if not text:
             return {"numbers": Counter(), "stats": Counter(), "biblio": Counter(), "biomed": Counter()}
 
-        # Normalize Persian/Arabic digits to English ASCII for canonical invariant matching
-        norm_text = text
+        # Normalize Persian/Arabic digits to English ASCII and µ -> μ for canonical invariant matching
+        norm_text = text.replace("\u00b5", "\u03bc")
         for fa_d, en_d in zip("۰۱۲۳۴۵۶۷۸۹", "0123456789"):
             norm_text = norm_text.replace(fa_d, en_d)
+        for ar_d, en_d in zip("٠١٢٣٤٥٦٧٨٩", "0123456789"):
+            norm_text = norm_text.replace(ar_d, en_d)
 
         return {
-            "numbers": Counter(cls.NUMBER_PATTERN.findall(norm_text)),
-            "stats": Counter(cls.STAT_PATTERN.findall(norm_text)),
+            "numbers": Counter(n.replace(",", "") for n in cls.NUMBER_PATTERN.findall(norm_text)),
+            "stats": Counter(re.sub(r'\s+', '', s.lower()) for s in cls.STAT_PATTERN.findall(norm_text)),
             "biblio": Counter(cls.BIBLIO_PATTERN.findall(norm_text)),
             "biomed": Counter(cls.BIOMED_PATTERN.findall(norm_text)),
         }
@@ -555,9 +557,10 @@ class BurstinessEngine:
 
         for p in paragraphs:
             p_strip = p.strip()
-            # Do not touch headers, tables, code blocks, lists, blockquotes, or display math
+            # Do not touch multiline paragraphs, headers, tables, code blocks, lists, blockquotes, or display math
             if (
                 not p_strip
+                or "\n" in p_strip
                 or p_strip.startswith(("#", "|", "```", ">", "* ", "- ", "$$", r"\["))
                 or re.match(r'^\d+\.\s+', p_strip)
             ):
@@ -608,11 +611,11 @@ class ScientificAcademicHumanizer:
     # Proposal section numbers targeted for narrative humanization (Pajooheshyar 28 Canonical)
     # Target narrative sections: 2 (Problem Statement), 3 (Literature Review), 4 (Significance),
     # 6,7,8 (Objectives), 9 (Hypotheses), 10 (Achievements), 13 (Methodology Narrative),
-    # 21 (Work Protocol), 24 (Ethics), 26 (Limitations)
+    # 24 (Ethics), 26 (Limitations), 27 (Execution Protocol)
     # Excludes purely quantitative / formula / bullet sections: 1 (Title), 5 (Definitions), 11 (Var Table),
     # 12 (Schedule), 14-20 (Technical Checklists), 22 (Sample Size), 23 (Statistical Tests),
-    # 25 (Biosafety Check), 27 (Lab Invariants), 28 (References)
-    TARGET_SECTIONS_28 = [2, 3, 4, 6, 7, 8, 9, 10, 13, 21, 24, 26]
+    # 25 (Biosafety Check), 28 (References)
+    TARGET_SECTIONS_28 = [2, 3, 4, 6, 7, 8, 9, 10, 13, 24, 26, 27]
     # Legacy 14 section mappings
     TARGET_SECTIONS_14 = [2, 3, 4, 5, 6, 9]
 

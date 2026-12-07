@@ -273,9 +273,14 @@ class GenericEvidenceSynthesizer:
             for j in range(i + 1, len(portfolio_records)):
                 r1 = portfolio_records[i]
                 r2 = portfolio_records[j]
-                d1 = r1.get("effect_direction")
-                d2 = r2.get("effect_direction")
-                if d1 and d2 and d1 != d2 and ("NO_CHANGE" in [d1, d2] or "INHIBITION_ABSENT" in [d1, d2]):
+                d1 = str(r1.get("effect_direction") or "").upper()
+                d2 = str(r2.get("effect_direction") or "").upper()
+                pos_dirs = {"POSITIVE", "INCREASE", "INCREASED", "SYNERGISTIC", "EFFECTIVE"}
+                neg_dirs = {"NEGATIVE", "DECREASE", "DECREASED", "ANTAGONISTIC", "NO_CHANGE", "INHIBITION_ABSENT"}
+                if d1 and d2 and d1 != d2 and (
+                    ("NO_CHANGE" in (d1, d2) or "INHIBITION_ABSENT" in (d1, d2))
+                    or ((d1 in pos_dirs and d2 in neg_dirs) or (d2 in pos_dirs and d1 in neg_dirs))
+                ):
                     divergent_pairs.append({
                         "study_1": str(r1.get("pmid") or r1.get("doi") or r1.get("ref_id")),
                         "study_2": str(r2.get("pmid") or r2.get("doi") or r2.get("ref_id")),

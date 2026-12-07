@@ -226,10 +226,21 @@ class StatisticalAnalysisModelSelector:
                     "مدل One-Way ANOVA همراه با آزمون‌های تعقیبی جفتی یا آزمون دانت در مقایسه با کنترل توصیه می‌شود."
                 )
 
-            model_en = "One-Way Analysis of Variance (One-Way ANOVA)" if groups_count > 2 else "Independent Samples Student's t-test"
-            model_fa = "آنالیز واریانس یک‌طرفه (One-Way ANOVA)" if groups_count > 2 else "آزمون تی مستقل (Student's t-test)"
-            post_hoc = "Tukey's HSD (all pairs) or Dunnett's test (vs Control)" if groups_count > 2 else None
-            effect_size = "Eta Squared (η²) and Cohen's d" if groups_count > 2 else "Cohen's d"
+            if paired and groups_count == 2:
+                model_en = "Paired Samples Student's t-test (Non-parametric fallback: Wilcoxon Signed-Rank Test)"
+                model_fa = "آزمون تی زوجی (Paired t-test / ویلکاکسون)"
+                post_hoc = None
+                effect_size = "Cohen's d (paired)"
+            elif covariates:
+                model_en = "Analysis of Covariance (ANCOVA)"
+                model_fa = "تحلیل کوواریانس (ANCOVA)"
+                post_hoc = "Estimated Marginal Means with Bonferroni/Sidak adjustment"
+                effect_size = "Partial Eta Squared (ηp²)"
+            else:
+                model_en = "One-Way Analysis of Variance (One-Way ANOVA)" if groups_count > 2 else "Independent Samples Student's t-test"
+                model_fa = "آنالیز واریانس یک‌طرفه (One-Way ANOVA)" if groups_count > 2 else "آزمون تی مستقل (Student's t-test)"
+                post_hoc = "Tukey's HSD (all pairs) or Dunnett's test (vs Control)" if groups_count > 2 else None
+                effect_size = "Eta Squared (η²) and Cohen's d" if groups_count > 2 else "Cohen's d"
             just_en = (
                 f"For {groups_count} experimental conditions with continuous outcome, One-Way ANOVA "
                 f"controls family-wise error rate across multiple group comparisons."

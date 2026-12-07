@@ -269,7 +269,7 @@ class BiologicalMechanismAdversarialVerifier:
     ]
 
     INHIBIT_KEYWORDS = [
-        r'\binhibits?\b', r'\bsuppresses?\b', r'\bblocks?\b', r'\bprevents?\b',
+        r'\binhibits?\b', r'\binhibition\b', r'\bsuppresses?\b', r'\bsuppression\b', r'\bblocks?\b', r'\bprevents?\b',
         r'\battenuates?\b', r'\breduces?\b', r'\bdecreases?\b', r'مهار', r'کاهش', r'سرکوب', r'بلاک', r'جلوگیری'
     ]
 
@@ -335,7 +335,11 @@ class BiologicalMechanismAdversarialVerifier:
         malignancy_markers = ["cancer", "tumor", "tumour", "carcinoma", "malignant", "leukemia", "melanoma", "sarcoma", "glioma", "سرطان", "تومور", "بدخیم"]
         is_cancer_context = (not is_normal_tissue) and (any(k in mt for k in malignancy_markers) or any(k in claim_lower for k in malignancy_markers))
 
-        _neg_re = re.compile(r"\b(?:not|no|never|did not|does not|failed to|without|neither|nor|unable to)\b", re.IGNORECASE)
+        _neg_re = re.compile(
+            r"\b(?:not|no|never|did not|does not|failed to|without|neither|nor|unable to)\b|"
+            r"(?:نمی[\s\u200c]*شود|نمی[\s\u200c]*کند|ندارد|بدون|فاقد|عدم)",
+            re.IGNORECASE,
+        )
         has_redox_negation = bool(_neg_re.search(claim_lower))
 
         if is_cancer_context and not has_redox_negation:
@@ -347,20 +351,21 @@ class BiologicalMechanismAdversarialVerifier:
             )
 
             if asserts_ros_reduction and (has_killing_intent or has_ros):
+                has_internal_paradox = has_antioxidant and any(
+                    re.search(pat, claim_lower) for pat in [r'\b(?:increases?|elevates?|induces?)\s+ros\b', r'افزایش\s+ros']
+                )
                 correction = (
-                    "خطای پارادوکس ردوکس در انکولوژی: کاهش گونه‌های فعال اکسیژن (ROS) یا اثر آنتی‌اکسیدانی در سلول‌های بدخیم، "
-                    "موجب محافظت از سلول سرطانی در برابر آپوپتوز و خنثی‌سازی اثر درمانی سیتوتوکسیک می‌گردد. "
-                    "در فارماکولوژی سرطان، ترکیبات ضدتومور اثر کشندگی خود را از طریق القای پرو-اکسیدانی ROS، تخریب پتانسیل غشای میتوکندری "
-                    "و استرس اکسیداتیو مفرط اعمال می‌کنند، نه از طریق اثر آنتی‌اکسیدانی مهارکننده مرگ سلولی."
+                    "هشدار بافت‌محور پارادوکس ردوکس در انکولوژی: کاهش گونه‌های فعال اکسیژن (ROS) در برخی مسیرهای سرطانی (مانند مهار NF-κB یا بقا) گزارش شده است، "
+                    "اما در مدل‌های سیتوتوکسیک مبتنی بر استرس اکسیداتیو نیازمند تطبیق دقیق با شواهد مستقیم رده سلولی هدف است."
                 )
                 return MechanismCheckResult(
-                    status="CONTRADICTED",
+                    status="CONTRADICTED" if has_internal_paradox else "WARNING_REQUIRES_CONTEXT_CHECK",
                     correction=correction,
-                    confidence=0.96,
+                    confidence=0.96 if has_internal_paradox else 0.72,
                     entity="ROS / Oxidative Stress",
-                    canonical_role="pro-apoptotic in cancer when elevated; cytoprotective when suppressed",
-                    asserted_role="antioxidant ROS reduction driving cancer cell cytotoxicity",
-                    scientific_rationale="Antioxidant ROS scavenging in transformed cells protects tumor cells against apoptosis, creating a mechanistic contradiction with cytotoxicity.",
+                    canonical_role="context-dependent redox signaling in cancer",
+                    asserted_role="antioxidant ROS reduction in cancer model",
+                    scientific_rationale="ROS reduction in cancer cells can either suppress survival/metastasis pathways or blunt pro-oxidant cytotoxicity; requires direct cell-line verification.",
                     inference_type="BIPHASIC_REDOX_CHECK"
                 )
 
@@ -473,12 +478,29 @@ class BiologicalMechanismAdversarialVerifier:
         canonical_role = matched_kb_entry["canonical_role"]
         expected_apoptosis_effect = matched_kb_entry["expected_effects"].get("apoptosis")
 
-        # 3. Level A: Check for Role Inversion regarding Apoptosis (negation-aware)
-        _step3_neg_re = re.compile(r"\b(?:not|no|never|did not|does not|failed to|without|neither|nor|unable to)\b", re.IGNORECASE)
-        has_step3_negation = bool(_step3_neg_re.search(claim_lower))
-        if has_apoptosis_mention and not has_step3_negation:
-            # Case A: Entity is Anti-Apoptotic (expected INHIBIT), but claim asserts PROMOTE / INDUCE
-            if expected_apoptosis_effect == "INHIBIT" and asserts_promotion and not asserts_inhibition:
+        # 3. Level A: Check for Role Inversion regarding Apoptosis (scoped ±5-word negation-aware)
+        _neg_cue_pat = (
+            r"(?:\b(?:not|no|never|did not|does not|failed to|without|neither|nor|unable to)\b"
+            r"|نمی‌کند|نمیکند|نمی‌کنند|نمیکنند|ندارد|ندارند|فاقد|بدون|القا\s+نمی‌?کند|مهار\s+نمی‌?کند)"
+        )
+        _neg_re_local = re.compile(_neg_cue_pat, re.IGNORECASE)
+
+        def _verb_is_negated(text: str, verb_patterns: List[str]) -> bool:
+            for pat in verb_patterns:
+                m = re.search(pat, text)
+                if m:
+                    before = text[:m.start()].split()[-5:]
+                    after = text[m.end():].split()[:5]
+                    window = " ".join(before + [m.group(0)] + after)
+                    if _neg_re_local.search(window):
+                        return True
+            return False
+
+        promo_negated = _verb_is_negated(claim_lower, cls.PROMOTE_KEYWORDS)
+        inhib_negated = _verb_is_negated(claim_lower, cls.INHIBIT_KEYWORDS)
+        if has_apoptosis_mention:
+            # Case A: Entity is Anti-Apoptotic (expected INHIBIT), but claim asserts PROMOTE / INDUCE (unnegated)
+            if expected_apoptosis_effect == "INHIBIT" and asserts_promotion and not promo_negated and not asserts_inhibition:
                 correction = (
                     f"خطای وارونگی نقش بیولوژیک: پروتئین {detected_entity_key.upper()} یک عامل ضدآپوپتوز (anti-apoptotic) است "
                     f"که مانع از رخداد آپوپتوز و پرمه‌آبیلیزه شدن غشای میتوکندری (MOMP) می‌گردد، نه اینکه آپوپتوز را القا یا فعال کند."
@@ -495,8 +517,8 @@ class BiologicalMechanismAdversarialVerifier:
                     inference_type="DIRECT_ROLE_CHECK"
                 )
 
-            # Case B: Entity is Pro-Apoptotic (expected PROMOTE), but claim asserts INHIBIT
-            if expected_apoptosis_effect == "PROMOTE" and asserts_inhibition and not asserts_promotion:
+            # Case B: Entity is Pro-Apoptotic (expected PROMOTE), but claim asserts INHIBIT (unnegated)
+            if expected_apoptosis_effect == "PROMOTE" and asserts_inhibition and not inhib_negated and not asserts_promotion:
                 correction = (
                     f"خطای وارونگی نقش بیولوژیک: پروتئین {detected_entity_key.upper()} یک عامل پیش‌آپوپتوز (pro-apoptotic) است "
                     f"که آپوپتوز را پیش می‌برد یا اجرا می‌کند، نه اینکه آپوپتوز را مهار کند."
@@ -513,9 +535,11 @@ class BiologicalMechanismAdversarialVerifier:
                     inference_type="DIRECT_ROLE_CHECK"
                 )
 
-            # Case C: Compatible claim
-            if (expected_apoptosis_effect == "INHIBIT" and asserts_inhibition) or \
-               (expected_apoptosis_effect == "PROMOTE" and asserts_promotion):
+            # Case C: Compatible claim (must also be unnegated)
+            if not promo_negated and not inhib_negated and (
+                (expected_apoptosis_effect == "INHIBIT" and asserts_inhibition) or
+                (expected_apoptosis_effect == "PROMOTE" and asserts_promotion)
+            ):
                 return MechanismCheckResult(
                     status="VERIFIED",
                     correction=None,
@@ -587,7 +611,8 @@ class BiologicalMechanismAdversarialVerifier:
         cellular_process: str,
         interaction: Optional[str] = None,
         endpoint: Optional[str] = None,
-        evidence_records: Optional[List[Dict[str, Any]]] = None
+        evidence_records: Optional[List[Dict[str, Any]]] = None,
+        expected_direction: Optional[str] = None,
     ) -> MechanisticChainAnalysis:
         """
         Level B: Rigorously verifies each edge in a multi-step mechanistic causal chain:
@@ -605,9 +630,22 @@ class BiologicalMechanismAdversarialVerifier:
             "not", "no", "failed to", "did not", "does not", "without",
             "independent of", "lack of", "neither", "nor", "unable to",
         )
+        _INHIBITORY_PREFIXES = ("inhibit", "suppress", "block", "downregulat")
+        _ACTIVATING_PREFIXES = ("activat", "induc", "upregulat")
+        exp_dir_norm = None
+        if expected_direction:
+            ed_l = expected_direction.strip().lower()
+            if any(ed_l.startswith(p) for p in _INHIBITORY_PREFIXES) or ed_l in ("negative", "decrease", "down"):
+                exp_dir_norm = "inhibit"
+            elif any(ed_l.startswith(p) for p in _ACTIVATING_PREFIXES) or ed_l in ("positive", "increase", "up"):
+                exp_dir_norm = "activate"
+
         e1_status = "UNSUPPORTED"
         e1_conf = 0.0
         e1_cit = None
+        e1_relation = "modulates_expression_or_activity"
+        seen_polarities: set = set()
+        has_contradiction = False
         ag_l = agent.lower()
         tg_l = target.lower()
         for r in records:
@@ -620,10 +658,18 @@ class BiologicalMechanismAdversarialVerifier:
                 for sent in sentences:
                     if ag_l in sent and tg_l in sent:
                         neg_pattern = re.compile(r"\b(?:" + "|".join(re.escape(c) for c in NEGATION_CUES) + r")\b", re.IGNORECASE)
-                        active_dir = re.search(rf"\b{re.escape(ag_l)}\b.*?\b((?:inhibit|suppress|block|downregulat|modulat|activat|induc)\w*)\b.*?\b{re.escape(tg_l)}\b", sent)
-                        passive_dir = re.search(rf"\b{re.escape(tg_l)}\b.*?\b(?:was|were|is|are|be|been)\b.*?\b((?:inhibited|suppressed|blocked|downregulated|modulated|activated|induced))\s+by\s+{re.escape(ag_l)}\b", sent)
+                        active_dir = re.search(rf"\b{re.escape(ag_l)}\b.*?\b((?:inhibit|suppress|block|downregulat|modulat|activat|induc|upregulat)\w*)\b.*?\b{re.escape(tg_l)}\b", sent)
+                        passive_dir = re.search(rf"\b{re.escape(tg_l)}\b.*?\b(?:was|were|is|are|be|been)\b.*?\b((?:inhibited|suppressed|blocked|downregulated|modulated|activated|induced|upregulated))\s+by\s+{re.escape(ag_l)}\b", sent)
                         dir_match = active_dir or passive_dir
                         if dir_match:
+                            verb_l = dir_match.group(1).lower()
+                            if any(verb_l.startswith(p) for p in _INHIBITORY_PREFIXES):
+                                verb_polarity = "inhibit"
+                            elif any(verb_l.startswith(p) for p in _ACTIVATING_PREFIXES):
+                                verb_polarity = "activate"
+                            else:
+                                verb_polarity = "modulate"
+
                             verb_pos = dir_match.start(1)
                             words_before = sent[:verb_pos].split()[-5:]
                             words_after = sent[dir_match.end(1):dir_match.end()].split()[:5]
@@ -631,27 +677,52 @@ class BiologicalMechanismAdversarialVerifier:
                             if neg_pattern.search(local_window):
                                 e1_status = "CONTRADICTED_OR_NEGATED"
                                 e1_conf = 0.0
+                                has_contradiction = True
                                 matched_sentence = True
                                 break
-                            e1_status = "ESTABLISHED"
-                            e1_conf = 0.90
+
+                            if verb_polarity in ("inhibit", "activate"):
+                                seen_polarities.add(verb_polarity)
+
+                            if exp_dir_norm and verb_polarity in ("inhibit", "activate") and verb_polarity != exp_dir_norm:
+                                e1_status = "POLARITY_MISMATCH"
+                                e1_conf = 0.0
+                                has_contradiction = True
+                                matched_sentence = True
+                                break
+
+                            if len(seen_polarities) > 1:
+                                e1_status = "POLARITY_CONFLICT"
+                                e1_conf = 0.0
+                                has_contradiction = True
+                                matched_sentence = True
+                                break
+
+                            if not has_contradiction:
+                                e1_status = "ESTABLISHED"
+                                e1_conf = 0.90
+                                if verb_polarity == "inhibit":
+                                    e1_relation = "inhibits_expression_or_activity"
+                                elif verb_polarity == "activate":
+                                    e1_relation = "activates_expression_or_activity"
                             matched_sentence = True
                             break
                         elif neg_pattern.search(sent):
                             e1_status = "CONTRADICTED_OR_NEGATED"
                             e1_conf = 0.0
+                            has_contradiction = True
                             matched_sentence = True
                             break
                 if not matched_sentence and e1_status == "UNSUPPORTED":
                     e1_status = "COOCCURRENCE_ONLY_UNVERIFIED"
                     e1_conf = 0.25
-                if e1_status == "ESTABLISHED":
+                if has_contradiction:
                     break
 
         e1 = MechanisticEdge(
             source=agent,
             target=target,
-            relation="modulates_expression_or_activity",
+            relation=e1_relation,
             evidence_status=e1_status,
             confidence=e1_conf,
             evidence_citation=e1_cit,
@@ -664,29 +735,45 @@ class BiologicalMechanismAdversarialVerifier:
         # Edge 2: Target -> Cellular Process (Canonical biological function)
         target_key = target.lower()
         kb_entry = cls.CANONICAL_KNOWLEDGE_BASE.get(target_key)
-        e2_status = "ESTABLISHED" if kb_entry else "SUPPORTED_BY_ANALOG"
+        proc_l = cellular_process.lower()
+        proc_matched = False
+        if kb_entry:
+            expected_effects = kb_entry.get("expected_effects", {})
+            proc_matched = any(k.lower() in proc_l or proc_l in k.lower() for k in expected_effects.keys())
+        if kb_entry is None:
+            e2_status = "UNVERIFIED_TARGET"
+        elif proc_matched:
+            e2_status = "ESTABLISHED"
+        else:
+            e2_status = "SUPPORTED_BY_ANALOG"
         e2 = MechanisticEdge(
             source=target,
             target=cellular_process,
             relation="canonical_cellular_regulation",
             evidence_status=e2_status,
-            confidence=0.95 if kb_entry else 0.70,
-            notes=f"Pathway: {kb_entry.get('pathway') if kb_entry else 'General Signaling'}"
+            confidence=0.95 if e2_status == "ESTABLISHED" else (0.70 if e2_status == "SUPPORTED_BY_ANALOG" else 0.0),
+            notes=f"Pathway: {kb_entry.get('pathway') if kb_entry else 'Unknown/Unverified Target'}"
         )
         edges.append(e2)
+        if e2_status == "UNVERIFIED_TARGET":
+            unsupported.append(e2)
 
-        # Edge 3: Cellular Process -> Interaction / Viral Replication
+        # Edge 3: Cellular Process -> Interaction / Viral Replication (require single-sentence co-occurrence without negation)
         if interaction:
             e3_supported = False
             e3_cit = None
+            neg_e3_re = re.compile(r"\b(?:" + "|".join(re.escape(c) for c in NEGATION_CUES) + r")\b", re.IGNORECASE)
             for r in records:
-                txt = (str(r.get("title", "")) + " " + str(r.get("abstract", ""))).lower()
-                if (cellular_process.lower() in txt or target.lower() in txt) and (
-                    interaction.lower() in txt
-                    or any(w in txt for w in ["synerg", "combin", "interaction", "potentiate", "sensitize", "virus", "viral", "replication", "titer", "oncoly"])
-                ):
-                    e3_supported = True
-                    e3_cit = r.get("source_id") or r.get("pmid")
+                txt = (str(r.get("title", "")) + ". " + str(r.get("abstract", ""))).lower()
+                for sent in re.split(r"(?<=[.!?])\s+", txt):
+                    if (cellular_process.lower() in sent or target.lower() in sent) and (
+                        interaction.lower() in sent
+                        or any(w in sent for w in ["synerg", "combin", "interaction", "potentiate", "sensitize", "virus", "viral", "replication", "titer", "oncoly"])
+                    ) and not neg_e3_re.search(sent):
+                        e3_supported = True
+                        e3_cit = r.get("source_id") or r.get("pmid")
+                        break
+                if e3_supported:
                     break
 
             e3 = MechanisticEdge(

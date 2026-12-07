@@ -62,6 +62,14 @@ class TestIterativeRemediationEngine(unittest.TestCase):
                     "verified": True,
                     "is_verified": True,
                     "farsi_synthesis_summary": "پژوهش چن و همکاران (۲۰۲۴) فعال‌سازی مسیر آپوپتوز را تایید نمود [2]."
+                },
+                {
+                    "pmid": "38572751",
+                    "title": "Global cancer statistics 2022: GLOBOCAN estimates",
+                    "authors": ["Bray F"],
+                    "year": 2024,
+                    "journal": "CA Cancer J Clin",
+                    "verified": True
                 }
             ]
         }
@@ -92,8 +100,12 @@ class TestIterativeRemediationEngine(unittest.TestCase):
 
     def test_iterative_remediation_convergence_on_flawed_draft(self):
         """Validates that a proposal with critical flaws undergoes surgical patching and converges to approval."""
-        # Generate clean full 28-section proposal markdown
-        raw_md = ProposalGenerator.assemble_pajooheshyar_28(self.mock_proposal_data)
+        # Generate clean full 28-section proposal markdown (with GLOBOCAN study grounded)
+        prop_data = dict(self.mock_proposal_data)
+        prop_data["studies"] = list(prop_data.get("studies", [])) + [
+            {"pmid": "38572751", "title": "Global cancer statistics 2022: GLOBOCAN estimates", "authors": ["Bray F"], "year": 2024, "journal": "CA Cancer J Clin", "verified": True}
+        ]
+        raw_md = ProposalGenerator.assemble_pajooheshyar_28(prop_data)
         
         # Deliberately inject flaws: B=1 error and remove GLOBOCAN checksum
         flawed_md = raw_md.replace(
@@ -106,7 +118,7 @@ class TestIterativeRemediationEngine(unittest.TestCase):
 
         res = IterativeRemediationEngine.remediate_proposal(
             md_content=flawed_md,
-            proposal_data=self.mock_proposal_data,
+            proposal_data=prop_data,
             max_iterations=5,
             output_dir=self.output_dir
         )
@@ -180,6 +192,14 @@ class TestIterativeRemediationEngine(unittest.TestCase):
                     "verified": True,
                     "is_verified": True,
                     "farsi_synthesis_summary": "پژوهش چن و همکاران (۲۰۲۴) فعال‌سازی مسیر آپوپتوز را تایید نمود [2]."
+                },
+                {
+                    "pmid": "38572751",
+                    "title": "Global cancer statistics 2022: GLOBOCAN estimates",
+                    "authors": ["Bray F"],
+                    "year": 2024,
+                    "journal": "CA Cancer J Clin",
+                    "verified": True
                 }
             ]
         }
@@ -240,6 +260,7 @@ class TestIterativeRemediationEngine(unittest.TestCase):
 
         spec_payload = {
             "keywords": ["Metformin", "Resveratrol", "Breast Neoplasms"],
+            "statistical_parameters": {"groups": 4, "n_bio": 6, "effect_size_f": 0.58, "alpha": 0.05, "power": 0.80},
             "research_problem_model": {
                 "target_condition": {"name_fa": "سرطان پستان"}
             },
@@ -373,6 +394,7 @@ class TestIterativeRemediationEngine(unittest.TestCase):
             spec_path = os.path.join(tmpdir, "SPEC.json")
             spec_data = {
                 "keywords": ["Metformin", "Resveratrol", "Breast Neoplasms"],
+                "statistical_parameters": {"groups": 4, "n_bio": 6, "effect_size_f": 0.58, "alpha": 0.05, "power": 0.80},
                 "max_iterations": 5,
                 "enable_legacy_regex_remediation": True,
                 "problem_statement_text": "بیان مسئله مدل‌سازی شده همراه با آمار رسمی سرطان پستان ۲.۳۰ میلیون مورد جدید (Bray et al., 2024) و منفی بودن جستجوی پاب‌مد.",

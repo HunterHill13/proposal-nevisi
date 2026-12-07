@@ -97,10 +97,13 @@ class TemporalKnowledgeGraph:
 
     @classmethod
     def determine_epoch(cls, year: int, citation_count: int = 0) -> str:
-        """Categorizes paper into temporal epoch based on publication year."""
-        if year <= 2018 or citation_count >= 100:
+        """Categorizes paper into temporal epoch based on publication year relative to current year."""
+        import datetime
+        cy = datetime.datetime.now().year
+        age = cy - int(year)
+        if age >= 8 or (citation_count >= 100 and age >= 3):
             return cls.EPOCH_FOUNDATIONAL
-        elif 2019 <= year <= 2022:
+        elif 4 <= age <= 7:
             return cls.EPOCH_INTERMEDIATE
         else:
             return cls.EPOCH_CONTEMPORARY
@@ -285,9 +288,10 @@ class TemporalKnowledgeGraph:
             if key not in self.papers:
                 unmatched_pmids.append(ref)
 
-        year_refs = re.findall(r'\b(19\d{2}|20\d{2})\b', claim_text)
+        year_refs = re.findall(r'(?:[A-Z][a-z]+(?:\s+et\s+al\.?)?\s*\(\s*(19\d{2}|20\d{2})\s*\)|\[\s*(?:PMID:?\s*\d+[^\]]*,\s*)?(19\d{2}|20\d{2})\s*\])', claim_text)
+        flat_years = [y1 or y2 for y1, y2 in year_refs if (y1 or y2)]
         graph_years = {p.year for p in self.papers.values()}
-        unmatched_years = [y for y in year_refs if int(y) not in graph_years and int(y) > 2000]
+        unmatched_years = [y for y in flat_years if int(y) not in graph_years and int(y) > 2000]
 
         is_grounded = (len(unmatched_pmids) == 0 and len(unmatched_years) == 0)
         return {
@@ -314,9 +318,13 @@ class TemporalKnowledgeGraph:
         md.append("")
         md.append("| افق زمانی | تعریف و دوره | تعداد مقالات | سهم از شواهد |")
         md.append("| :--- | :--- | :---: | :---: |")
-        md.append(f"| **مقالات پایه‌ای و شاخص (Foundational)** | قبل از ۲۰۱۹ یا استناد بالا | {synth['foundational_count']} | {round(synth['foundational_count']/max(synth['total_papers'],1)*100, 1)}% |")
-        md.append(f"| **اعتبارسنجی و مطالعات میانی (Validation)** | ۲۰۱۹ تا ۲۰۲۲ | {synth['intermediate_count']} | {round(synth['intermediate_count']/max(synth['total_papers'],1)*100, 1)}% |")
-        md.append(f"| **خط‌مقدم پژوهش معاصر (Contemporary)** | ۲۰۲۳ تا ۲۰۲۶ | {synth['contemporary_count']} | {round(synth['contemporary_count']/max(synth['total_papers'],1)*100, 1)}% |")
+        import datetime as _dt
+        _cur_yr = _dt.date.today().year
+        _inter_start = _cur_yr - 7
+        _contemp_start = _cur_yr - 3
+        md.append(f"| **مقالات پایه‌ای و شاخص (Foundational)** | قبل از {_inter_start} یا استناد بالا | {synth['foundational_count']} | {round(synth['foundational_count']/max(synth['total_papers'],1)*100, 1)}% |")
+        md.append(f"| **اعتبارسنجی و مطالعات میانی (Validation)** | {_inter_start} تا {_contemp_start - 1} | {synth['intermediate_count']} | {round(synth['intermediate_count']/max(synth['total_papers'],1)*100, 1)}% |")
+        md.append(f"| **خط‌مقدم پژوهش معاصر (Contemporary)** | {_contemp_start} تا {_cur_yr} | {synth['contemporary_count']} | {round(synth['contemporary_count']/max(synth['total_papers'],1)*100, 1)}% |")
         md.append("")
         md.append("---")
         md.append("## ۲. خط سیر تکاملی شواهد (Chronological Evidence Timeline)")

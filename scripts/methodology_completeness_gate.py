@@ -42,6 +42,9 @@ SAMPLE_SIZE_FORMULA_PATTERNS = [
     r'\bPRISMA(?:-ScR)?\b',
     r'\bJBI\b',
     r'اشباع\s+شواهد',
+    r'اشباع\s+مفهومی',
+    r'\bSANRA\b',
+    r'مرور\s+روای(?:تی|ی)',
     r'(?:evidence|search)\s+saturation',
     r'Nielsen(?:-Landauer)?',
     r'1\s*-\s*\(1\s*-\s*L\)',
@@ -217,7 +220,7 @@ class MethodologyCompletenessGate:
             if fa in data:
                 extracted[fa] = str(data[fa])
                 continue
-            for pat in getattr(spec, "synonyms", []):
+            for pat in getattr(spec, "patterns", []):
                 for key, val in data.items():
                     if isinstance(key, str) and re.search(pat, key, re.IGNORECASE):
                         extracted[fa] = str(val)
@@ -261,7 +264,11 @@ class MethodologyCompletenessGate:
                 if next_h2:
                     body = body[:next_h2.start()].strip()
                 parsed[13 + sub_val] = body
-        if parsed and max(parsed.keys()) <= 14:
+        is_genuine_14 = bool(
+            sub_matches
+            or re.search(r'(?:^|\n)##?\s*(?:14|۱۴)[\.\-:]?\s*(?:منابع|فهرست\s*منابع|references)', md_text, re.IGNORECASE)
+        )
+        if parsed and max(parsed.keys()) <= 14 and is_genuine_14:
             s13 = parsed.get(13, "")
             for sec_idx in range(15, 28):
                 if sec_idx not in parsed:

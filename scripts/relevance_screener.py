@@ -13,19 +13,23 @@ import re
 from typing import Any, Dict, List, Optional, Sequence, Set
 
 
-REAGENT_STOPLIST: Set[str] = {
+PURE_REAGENT_STOPLIST: Set[str] = {
     "streptomycin", "penicillin", "amphotericin", "gentamicin", "fbs",
-    "fetal bovine serum", "pbs", "dmso", "mtt", "mts", "wst-1", "cck-8",
-    "dapi", "hoechst", "mitotracker", "propidium iodide", "annexin",
-    "primer", "primers", "probe", "antibody", "antibodies", "trizol",
-    "ripa", "tween", "triton", "bsa", "agarose", "edta", "trypsin",
-    "paraformaldehyde", "pfa", "hepes", "glutamine", "pyruvate",
-    "sirna", "shrna", "sgrna", "cdna", "mrna", "membrane", "filter",
-    "buffer", "saline", "collagenase", "hyaluronidase", "dnase",
-    "rnase", "dextran", "matrigel", "poly-hema", "lipofectamine",
-    "coating", "blocking", "skim milk", "crystal violet", "edu",
-    "staining", "wash", "diluted", "stock solution",
+    "fetal bovine serum", "pbs", "primer", "primers", "probe",
+    "antibody", "antibodies", "trizol", "ripa", "tween", "triton",
+    "bsa", "agarose", "edta", "trypsin", "paraformaldehyde", "pfa",
+    "hepes", "glutamine", "pyruvate", "buffer", "saline",
+    "collagenase", "hyaluronidase", "dnase", "rnase", "dextran",
+    "matrigel", "poly-hema", "lipofectamine", "skim milk",
+    "crystal violet", "dapi", "hoechst", "mitotracker", "edu",
+    "wash", "diluted", "stock solution",
 }
+ASSAY_NAME_STOPLIST: Set[str] = {
+    "dmso", "mtt", "mts", "wst-1", "cck-8", "propidium iodide", "annexin",
+    "sirna", "shrna", "sgrna", "cdna", "mrna", "membrane", "filter",
+    "coating", "blocking", "staining",
+}
+REAGENT_STOPLIST: Set[str] = PURE_REAGENT_STOPLIST | ASSAY_NAME_STOPLIST
 
 _METHODS_SECTION_RE = re.compile(
     r"^\s*(?:#{1,4}\s*)?(?:materials?\s+and\s+methods?|material\s+and\s+method|methods?|methodology|"
@@ -34,22 +38,37 @@ _METHODS_SECTION_RE = re.compile(
     re.IGNORECASE,
 )
 _STOP_SECTION_RE = re.compile(
-    r"^\s*(?:#{1,4}\s*)?(?:introduction|background|references?|bibliography|"
+    r"^\s*(?:#{1,4}\s*)?(?:introduction|background|discussion|references?|bibliography|"
     r"acknowledgments?|acknowledgements?|funding|conflicts?\s+of\s+interest|supplementary)\b",
     re.IGNORECASE,
 )
 _RESULTS_SECTION_RE = re.compile(
-    r"^\s*(?:#{1,4}\s*)?(?:abstract|results?|findings?|discussion|conclusions?|table\s+\d+)\b",
+    r"^\s*(?:#{1,4}\s*)?(?:abstract|results?|findings?|conclusions?|table\s+\d+)\b",
     re.IGNORECASE,
 )
 
 _QUANT_METRIC_RE = re.compile(
     r"(?:\b(?:IC50|EC50|GI50|LC50)\s*(?:[:=≈~]|\bof\b|\bwas\b)?\s*\d+(?:\.\d+)?(?:\s*(?:uM|µM|μM|mM|nM|mg/ml|ug/ml|µg/ml|μg/ml|mg/kg|%))?|"
-    r"\bp\s*[<≤=]\s*0\.\d+|"
-    r"\b(?:AOR|OR|HR|AUC|CI)\s*[:=]\s*\d+(?:\.\d+)?|"
+    r"\bp\s*[<≤=]\s*0?\.\d+|"
+    r"\b(?:AOR|OR|HR|AUC)\s*[:=]\s*\d+(?:\.\d+)?|"
+    r"(?<!9[059]%\s)(?<!confidence\s)(?<!interval\s)\bCI\s*[:=]\s*\d+(?:\.\d+)?|"
     r"\b\d+(?:\.\d+)?\s*(?:uM|µM|μM|mM|nM|mg/ml|ug/ml|µg/ml|μg/ml|mg/kg|%))",
     re.IGNORECASE,
 )
+
+
+def _is_heading_line(line: str, pattern: re.Pattern) -> bool:
+    s = line.strip()
+    if not s:
+        return False
+    if s.startswith("#"):
+        return bool(pattern.match(s))
+    # Inline structured-abstract label like "Discussion: ..." or "Methods: ..."
+    if re.match(r"^[A-Za-z][A-Za-z\s]{1,30}:", s):
+        return bool(pattern.match(s))
+    if len(s) > 70 or s.endswith("."):
+        return False
+    return bool(pattern.match(s))
 
 
 def screen_paper_relevance(
@@ -155,12 +174,13 @@ def filter_relevant_papers(
     return kept
 
 
-def _near_reagent_stoplist(tokens: List[str], idx: int, window: int = 8) -> bool:
+def _near_reagent_stoplist(tokens: List[str], idx: int, window: int = 8, stoplist: Optional[Set[str]] = None) -> bool:
     lo = max(0, idx - window)
     hi = min(len(tokens), idx + window + 1)
     span_words = [w.rstrip(".,;:)]") for w in tokens[lo:hi]]
     span_text = " ".join(span_words)
-    for stop in REAGENT_STOPLIST:
+    target_set = stoplist if stoplist is not None else REAGENT_STOPLIST
+    for stop in target_set:
         if " " in stop:
             if stop in span_text:
                 return True
@@ -195,19 +215,22 @@ def extract_scoped_quantitative_findings(
         in_methods = False
         for line in raw_text.splitlines():
             stripped = line.strip()
-            if _METHODS_SECTION_RE.match(stripped) or _STOP_SECTION_RE.match(stripped):
+            if _is_heading_line(stripped, _METHODS_SECTION_RE) or _is_heading_line(stripped, _STOP_SECTION_RE):
                 if buf and not in_methods:
                     blocks.append((current_name, "\n".join(buf)))
                 buf = []
                 in_methods = True
                 current_name = stripped
                 continue
-            if _RESULTS_SECTION_RE.match(stripped):
+            if _is_heading_line(stripped, _RESULTS_SECTION_RE):
                 if buf and not in_methods:
                     blocks.append((current_name, "\n".join(buf)))
                 buf = []
                 in_methods = False
                 current_name = stripped
+                colon_m = re.match(r"^[A-Za-z][A-Za-z\s]{1,30}:\s*(.+)$", stripped)
+                if colon_m and colon_m.group(1).strip():
+                    buf.append(colon_m.group(1).strip())
                 continue
             if not in_methods:
                 buf.append(line)
@@ -215,19 +238,28 @@ def extract_scoped_quantitative_findings(
             blocks.append((current_name, "\n".join(buf)))
 
     for sec_label, body in blocks:
-        for sent in re.split(r"(?<=[.!?])\s+|\n+", body):
+        for sent in re.split(r"(?<=[.!?])\s+|[;\n]+", body):
             sent_clean = sent.strip()
             if not sent_clean:
                 continue
             tokens = [t.rstrip(".,;:)]") for t in re.findall(r"[a-zA-Z0-9\.\-/µμ.,;:)\]]+", sent_clean.lower())]
             for m in _QUANT_METRIC_RE.finditer(sent_clean):
                 val_str = m.group(0).strip()
-                # Find approximate token index of match
-                prefix_tokens = re.findall(r"[a-zA-Z0-9\.\-/µμ.,;:)\]]+", sent_clean[: m.start()].lower())
-                tok_idx = len(prefix_tokens)
-                if _near_reagent_stoplist(tokens, tok_idx, window=8):
-                    continue
                 val_low = val_str.lower()
+                if val_low.startswith("ci"):
+                    if re.search(r"(?:9[059]\s*%?\s*|confidence\s+interval\s*)ci", sent_clean[max(0, m.start() - 25):m.end()], re.IGNORECASE):
+                        continue
+                    if re.match(r"^\s*(?:[-–—]|to\s+)\s*\d", sent_clean[m.end():], re.IGNORECASE):
+                        continue
+                is_named_metric = val_low.startswith(("ic50", "ec50", "gi50", "lc50", "p", "aor", "or", "hr", "auc", "ci"))
+                if not is_named_metric:
+                    prefix_tokens = re.findall(r"[a-zA-Z0-9\.\-/µμ.,;:)\]]+", sent_clean[: m.start()].lower())
+                    tok_idx = len(prefix_tokens)
+                    if _near_reagent_stoplist(tokens, tok_idx, window=8, stoplist=PURE_REAGENT_STOPLIST):
+                        continue
+                    anchor_present = any(v in sent_clean.lower() for v in ("apoptosis", "ic50", "viability", "inhibited", "survival", "mortality"))
+                    if not anchor_present and _near_reagent_stoplist(tokens, tok_idx, window=8, stoplist=ASSAY_NAME_STOPLIST):
+                        continue
                 if val_low.startswith(("ic50", "ec50", "gi50", "lc50")):
                     metric_name = val_str[:4].upper()
                     num_m = re.match(

@@ -150,8 +150,12 @@ class GenericContradictionEngine:
 
         analyses = []
         for item in negative_findings:
-            mock_pos = {"study_id": "PRIMARY_HYPOTHESIS", "context_parameters": item.get("target_context", {})}
-            analyses.append(cls.analyze_discrepancy(mock_pos, item))
+            ref_ctx = item.get("reference_context") or item.get("target_context") or {}
+            mock_pos = {"study_id": "PRIMARY_HYPOTHESIS", "context_parameters": ref_ctx}
+            norm_item = dict(item)
+            if "context_parameters" not in norm_item:
+                norm_item["context_parameters"] = item.get("study_context") or {}
+            analyses.append(cls.analyze_discrepancy(mock_pos, norm_item))
 
         return {
             "contradiction_status": "CONTRADICTORY_OR_QUALIFYING_EVIDENCE_IDENTIFIED",

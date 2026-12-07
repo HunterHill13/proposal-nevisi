@@ -142,15 +142,18 @@ class MasterResearchPipeline:
         if self.keywords:
             unique_terms = list(dict.fromkeys(self.keywords))
             ascii_terms = [t.strip() for t in unique_terms if not re.search(r'[\u0600-\u06FF]', t) and len(t.strip()) > 1]
-            if not ascii_terms:
+            persian_terms = [t.strip() for t in unique_terms if re.search(r'[\u0600-\u06FF]', t) and len(t.strip()) > 0]
+            seen_lower = {t.lower() for t in ascii_terms}
+            if persian_terms:
                 try:
                     from mesh_query_expander import MeSHQueryExpander
-                    ents = MeSHQueryExpander.extract_mesh_entities(" ".join(unique_terms))
+                    ents = MeSHQueryExpander.extract_mesh_entities(" ".join(persian_terms))
                     for ent in ents:
                         if isinstance(ent, dict):
-                            mt = ent.get("mesh") or ent.get("mesh_term") or ent.get("descriptor") or ""
-                            if mt and not re.search(r'[\u0600-\u06FF]', mt):
+                            mt = str(ent.get("mesh") or ent.get("mesh_term") or ent.get("descriptor") or "").strip()
+                            if mt and not re.search(r'[\u0600-\u06FF]', mt) and mt.lower() not in seen_lower:
                                 ascii_terms.append(mt)
+                                seen_lower.add(mt.lower())
                 except Exception:
                     pass
             if not ascii_terms:
@@ -208,6 +211,17 @@ class MasterResearchPipeline:
         for pat, mesh_term in biomedical_concept_patterns:
             if re.search(pat, self.topic, re.IGNORECASE):
                 found_terms.append(mesh_term)
+
+        # 2b. Full 123-entry MeSHQueryExpander thesaurus lookup
+        try:
+            from mesh_query_expander import MeSHQueryExpander
+            for ent in MeSHQueryExpander.extract_mesh_entities(self.topic):
+                if isinstance(ent, dict):
+                    mt = str(ent.get("mesh") or ent.get("mesh_term") or ent.get("descriptor") or "").strip()
+                    if mt and not re.search(r'[\u0600-\u06FF]', mt):
+                        found_terms.append(mt)
+        except Exception:
+            pass
 
         # 3. Dynamic Normalizer on Persian chunks if any
         words = self.topic.split()
@@ -294,7 +308,7 @@ class MasterResearchPipeline:
             add_unique_records(spec_studies)
 
         # Tier 1: Precision MeSH Boolean Search
-        if self.mode != "offline":
+        if self.mode not in ("offline", "fixture"):
             try:
                 from mesh_query_expander import MeSHQueryExpander
                 tier1_mesh_q = MeSHQueryExpander.build_tier1_precision_mesh_query(self.topic, self.keywords)
@@ -309,7 +323,7 @@ class MasterResearchPipeline:
                 print(f"    Notice: Tier 1 MeSH search encountered exception: {e}")
 
         # Tier 2: Free-Text Smart Expansion Fallback if below min_refs
-        if len(studies) < self.min_refs and self.mode != "offline":
+        if len(studies) < self.min_refs and self.mode not in ("offline", "fixture"):
             try:
                 from mesh_query_expander import MeSHQueryExpander
                 tier2_fallback_q = MeSHQueryExpander.build_tier2_fallback_query(self.topic, self.keywords)
@@ -324,7 +338,8 @@ class MasterResearchPipeline:
                 print(f"    Notice: Tier 2 Fallback encountered exception: {e}")
 
         # Route B: Contradictory, Safety & Null-Finding Search (Anti-Cherry-Picking Gate)
-        if self.mode != "offline":
+        self._executed_queries_log = []
+        if self.mode not in ("offline", "fixture"):
             try:
                 primary_terms = kw_info.get("terms", [])
                 primary_agent = primary_terms[0] if primary_terms else ""
@@ -333,16 +348,18 @@ class MasterResearchPipeline:
                     route_b_q = f'("{primary_agent}"[Title/Abstract] OR "{primary_agent}"[MeSH Terms]) AND {neg_kw}'
                     print(f"  ▪ [Route B] Contradiction & Safety Search: {route_b_q}")
                     p_neg = self.adapter.query_pubmed(route_b_q, max_results=5, mode="online", sort_by="relevance")
+                    self._executed_queries_log.append(("pubmed", route_b_q, len(p_neg.get("records", []))))
                     add_unique_records(p_neg.get("records", []))
                     from mesh_query_expander import MeSHQueryExpander
                     epmc_neg_q = MeSHQueryExpander.to_europe_pmc_query(route_b_q)
                     e_neg = self.adapter.query_europe_pmc(epmc_neg_q, max_results=5, mode="online")
+                    self._executed_queries_log.append(("europe_pmc", epmc_neg_q, len(e_neg.get("records", []))))
                     add_unique_records(e_neg.get("records", []))
             except Exception as e:
                 print(f"    Notice: Route B Contradiction Search encountered warning: {e}")
 
         # Additional Faceted Query Expansion if STILL below min_refs
-        if len(studies) < self.min_refs and self.mode != "offline":
+        if len(studies) < self.min_refs and self.mode not in ("offline", "fixture"):
             print(f"  ▪ Executing Constituent Facet Expansion...")
             terms = kw_info.get("terms", [])
             sub_queries = []
@@ -415,11 +432,14 @@ class MasterResearchPipeline:
         # Preserve curated spec studies in offline/fixture mode; online mode requires verification
         spec_pmids = {str(sr.get("pmid")).strip() for sr in self.spec_data.get("studies", []) if sr.get("pmid")}
         if self.mode in ["offline", "fixture"]:
+            existing_vp = {str(vc.get("pmid")).strip() for vc in verified_candidates if vc.get("pmid")}
             for s in studies:
-                if str(s.get("pmid")).strip() in spec_pmids:
+                spmid = str(s.get("pmid")).strip()
+                if spmid in spec_pmids:
                     s["verified"] = True
-                    if s not in verified_candidates:
+                    if spmid not in existing_vp:
                         verified_candidates.insert(0, s)
+                        existing_vp.add(spmid)
 
         # Build research_problem_model BEFORE relevance screening
         rpm = self.build_research_problem_model(kw_info)
@@ -433,24 +453,37 @@ class MasterResearchPipeline:
             for i in rpm.get("interventions_or_exposures", [])
             if isinstance(i, dict) and str(i.get("name", "")).strip()
         ]
+        _PLACEHOLDER_FILTER = {"Target Condition", "Reference Standard", "Index Test", "PCC Concept", "SANRA Axis", "Target", "Condition", "Reference", "Standard", "Index", "Test", "PCC", "Concept", "SANRA", "Axis"}
         # Include ASCII intervention tokens from kw_terms / parentheticals
         expanded_intv = []
         for it in intv_terms:
-            expanded_intv.append(it)
-            expanded_intv.extend(re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', it))
-        if not expanded_intv and kw_terms:
-            expanded_intv = kw_terms[:1]
+            if it not in _PLACEHOLDER_FILTER:
+                expanded_intv.append(it)
+            for tok in re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', it):
+                if tok not in _PLACEHOLDER_FILTER:
+                    expanded_intv.append(tok)
+        has_latin_intv = any(re.search(r'[A-Za-z]{2,}', tok) for tok in expanded_intv)
+        if not has_latin_intv and kw_terms:
+            expanded_intv = kw_terms[:2]
 
         tc_obj = rpm.get("target_condition") or {}
         pm_obj = rpm.get("population_or_model") or {}
         dis_terms = []
         for raw_d in [tc_obj.get("name_en"), tc_obj.get("name_fa"), pm_obj.get("primary_system")]:
             if raw_d:
-                dis_terms.append(str(raw_d).strip())
-                dis_terms.extend(re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', str(raw_d)))
+                rd_str = str(raw_d).strip()
+                if rd_str not in _PLACEHOLDER_FILTER:
+                    dis_terms.append(rd_str)
+                for tok in re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', rd_str):
+                    if tok not in _PLACEHOLDER_FILTER:
+                        dis_terms.append(tok)
         for syn in tc_obj.get("synonyms", []) or []:
-            dis_terms.append(str(syn).strip())
+            if str(syn).strip() not in _PLACEHOLDER_FILTER:
+                dis_terms.append(str(syn).strip())
         dis_terms = [d for d in dict.fromkeys(dis_terms) if d]
+        if not any(re.search(r'[A-Za-z]{2,}', d) for d in dis_terms) and kw_terms:
+            dis_terms.extend(kw_terms[:2])
+            dis_terms = list(dict.fromkeys(dis_terms))
 
         if verified_candidates and (expanded_intv or dis_terms):
             screened = filter_relevant_papers(
@@ -534,29 +567,45 @@ class MasterResearchPipeline:
 
         # Contextual Relevance & Multi-Factor Scientific Portfolio Selection
         print(f"  ▪ Auditing contextual relevance and selecting optimal evidence portfolio...")
-        problem_model_for_selection = {
-            "domain": "Biomedical Science / Pharmacology",
-            "target_condition": {
-                "name_fa": self.topic,
-                "name_en": kw_info["canonical_query"],
-                "synonyms": kw_info.get("terms", [])
-            },
-            "population_or_model": {
-                "primary_system": kw_info["terms"][-1] if kw_info["terms"] else "Experimental Model"
-            },
-            "interventions_or_exposures": [
-                {"name": t} for t in kw_info.get("terms", [])[:2]
-            ]
-        }
         selection_res = GenericReferenceAuditor.select_optimal_proposal_references(
             candidate_records=final_retained_studies,
-            problem_model=problem_model_for_selection,
+            problem_model=rpm,
             max_references=self.max_refs,
             min_references=min(self.min_refs, len(final_retained_studies)),
             no_quota_filling=True
         )
         selected_evidence = selection_res.get("selected_references", [])
         if selected_evidence:
+            # Enforce post-selection 15% abstract-only ceiling aligned with EpistemicRigorAuditor
+            def _is_full_text_rec(rec: Dict[str, Any]) -> bool:
+                return bool(rec.get("is_full_text") or rec.get("has_full_text"))
+            max_abs_allowed = max(0, int(len(selected_evidence) * 0.15))
+            ft_selected = [r for r in selected_evidence if _is_full_text_rec(r)]
+            abs_selected = [r for r in selected_evidence if not _is_full_text_rec(r)]
+            if len(abs_selected) > max_abs_allowed:
+                def _rec_key(rec: Dict[str, Any]) -> tuple:
+                    return (
+                        str(rec.get("pmid") or "").strip(),
+                        str(rec.get("doi") or "").strip().lower(),
+                        str(rec.get("title") or "").strip().lower(),
+                    )
+                sel_keys = {_rec_key(r) for r in selected_evidence}
+                ft_pool = []
+                for r in final_retained_studies:
+                    rk = _rec_key(r)
+                    if _is_full_text_rec(r) and rk not in sel_keys:
+                        ft_pool.append(r)
+                        sel_keys.add(rk)
+                needed = len(abs_selected) - max_abs_allowed
+                ft_selected.extend(ft_pool[:needed])
+                if ft_selected:
+                    max_abs_final = min(max_abs_allowed, int((len(ft_selected) * 0.15) / 0.85))
+                    abs_selected = abs_selected[:max_abs_final]
+                else:
+                    abs_selected = abs_selected[:max_abs_allowed]
+                selected_evidence = ft_selected + abs_selected
+                for c_idx, rec in enumerate(selected_evidence, 1):
+                    rec["citation_number"] = c_idx
             studies = selected_evidence
             print(f"  ✅ Contextual Gate: Selected {len(studies)} high-relevance studies (excluded {len(selection_res.get('excluded_candidates', []))} off-target/incompatible records).")
         elif final_retained_studies:
@@ -583,6 +632,9 @@ class MasterResearchPipeline:
         dossier = ProposalResearchDossier(topic=self.topic, domain=rpm.get("domain", "Biomedical Science / Pharmacology"))
         if caveat_msg:
             dossier.negative_findings_caveat = caveat_msg
+        if getattr(self, "_executed_queries_log", None):
+            for eq_db, eq_q, eq_cnt in self._executed_queries_log:
+                dossier.add_executed_query(eq_db, eq_q, eq_cnt)
 
         # Hypotheses
         interventions_list = rpm.get("interventions_or_exposures", [])
@@ -601,7 +653,7 @@ class MasterResearchPipeline:
             rationale_text = f"ارزیابی و سنتز متوازن متون علمی پیرامون {cond_fa} مطابق راهنمای SANRA 2019 بدون مداخله تجربی."
         elif self.study_family in ["usability", "usability_and_digital_health"]:
             a1_name = interventions_list[0].get("name", "سامانه سلامت دیجیتال") if interventions_list else "سامانه سلامت دیجیتال"
-            h0_text = f"رابط کاربری {a1_name} فاقد اشکالات اکتشافی تاثیرگذار بر تکمیل موفق تکلیف و رضایت کاربران (SUS >= 68) در {sys_fa} است."
+            h0_text = f"رابط کاربری {a1_name} فاقد اشکالات اکتشافی تاثیرگذار بر تکمیل موفق تکلیف و رضایت کاربران در {sys_fa} است."
             h1_text = f"اجرای ارزیابی اکتشافی نیلسن-لاندائر و آزمون تکلیف‌محور کاربران، اشکالات کلیدی رابط کاربری {a1_name} را آشکار و تعیین کمی می‌کند."
             rationale_text = f"بهینه‌سازی کاربردپذیری و ایمنی تعامل کاربری در ابزارهای سلامت دیجیتال مرتبط با {cond_fa}."
         elif self.study_family in ["diagnostic", "biomarker"]:
@@ -674,10 +726,10 @@ class MasterResearchPipeline:
         if self.study_family in ["scoping_review", "evidence_synthesis"]:
             dossier.set_methodological_invariants(
                 study_family="Scoping Review & Evidence Synthesis (PRISMA-ScR & JBI)",
-                primary_endpoint="نگاشت جامع شواهد، شکاف‌های دانشی، توافق بین داوران (Kappa/ICC) و خلاصه ایمنی (Risk Difference)",
-                sample_size_formula="PRISMA-ScR & JBI Search Saturation across >=3 International Databases (No Cochran/Alpha/Power)",
+                primary_endpoint="نگاشت جامع شواهد، شکاف‌های دانشی و توافق بین داوران (Kappa/ICC)",
+                sample_size_formula="PRISMA-ScR & JBI Search Saturation across >=4 International Databases (No Cochran/Alpha/Power)",
                 target_n=None,
-                statistical_test="PRISMA-ScR Charting, Cohen's Kappa, ICC, and Descriptive Risk Difference",
+                statistical_test="PRISMA-ScR Charting, Cohen's Kappa, ICC, and Thematic Mapping",
                 alpha=None,
                 power=None
             )
@@ -695,7 +747,7 @@ class MasterResearchPipeline:
             dossier.set_methodological_invariants(
                 study_family="Usability & Digital Health Evaluation (Nielsen-Landauer & SUS)",
                 primary_endpoint="نمره کاربردپذیری سیستم (SUS 0-100) و نرخ کشف اشکالات اکتشافی",
-                sample_size_formula=_ssot_formula if _ssot_formula != "SAMPLE_SIZE_REQUIRES_INPUT" else "Nielsen-Landauer P(n) = 1 - (1 - L)^n (L=0.31) + SUS Quantitative Cohort",
+                sample_size_formula=_ssot_formula if _ssot_formula != "SAMPLE_SIZE_REQUIRES_INPUT" else "Nielsen-Landauer P(n) = 1 - (1 - L)^n + SUS Quantitative Cohort",
                 target_n=_ssot_n,
                 statistical_test="Descriptive SUS Scoring, Task Completion Rate, and Heuristic Severity Ranking",
                 alpha=_ssot_alpha,
@@ -1085,7 +1137,7 @@ class MasterResearchPipeline:
         # 4. Construct Literature Citation Graph & Interactive Cytoscape HTML Visualizer (v12.0 Engine)
         print(f"  ▪ Constructing Literature Citation Graph & Concept Network (v12.0 Engine)...")
         try:
-            cit_engine = CitationGraphEngine(topic_query=self.topic, offline_mode=(self.mode == "mock"))
+            cit_engine = CitationGraphEngine(topic_query=self.topic, offline_mode=(self.mode in ("offline", "fixture", "mock")))
             concept_engine = BiomedicalConceptGraph(topic_context=self.topic)
 
             # Build rich known entity dictionary for concept graph grounding
@@ -1199,8 +1251,18 @@ class MasterResearchPipeline:
 
         # 2. Extract target biological system / model / population
         cell_match = []
-        if self.study_family in ["in_vitro", "in_vivo"]:
-            cell_match = re.findall(r'\b(?:HCT-?116|HT-?29|SW-?480|Caco-?2|MDA-?MB-?231|SK-?BR-?3|T-?47D|AGS|MKN-?45|PC-?3|DU-?145|LNCaP|U-?87|SH-?SY5Y|K-?562|HL-?60|HeLa|HEK-?293|NIH-?3T3|WI-?38|VERO|RAW264\.7|[A-Z]{2,5}-?\d{1,4})\b', combined_topic_kw)
+        if self.study_family in ["in_vitro", "cell_culture", "experimental_in_vitro"]:
+            reg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resources", "cell_line_media_registry.json")
+            reg_cells = ["THP-1", "Jurkat", "PC-12"]
+            if os.path.exists(reg_path):
+                try:
+                    with open(reg_path, "r", encoding="utf-8") as rf:
+                        reg_data = json.load(rf)
+                    reg_cells.extend(str(k).strip() for k in reg_data.keys() if not str(k).startswith("_"))
+                except Exception:
+                    pass
+            cell_pat = r"\b(?:" + "|".join(re.escape(c) for c in dict.fromkeys(reg_cells) if len(c) >= 2) + r")\b"
+            cell_match = re.findall(cell_pat, combined_topic_kw)
 
         if self.study_family in ["scoping_review", "evidence_synthesis"]:
             primary_sys = f"پیکره مطالعات اولیه منتشرشده مرتبط با {cond_fa} در چارچوب PCC"
@@ -1229,7 +1291,7 @@ class MasterResearchPipeline:
 
         # 3. Extract interventions (Persian chunks from "اثر ... و ... بر" or English terms)
         interventions = []
-        fa_pair_match = re.search(r'(?:اثر(?:\s+هم‌افزایی|\s+ترکیبی|\s+تلفیقی|\s+مهاری|\s+درمانی)?|مواجهه(?:\s+همزمان)?\s+با)\s+(.+?)\s+و\s+(.+?)\s+(?:بر|در|روی)', self.topic)
+        fa_pair_match = re.search(r'(?:اثر(?:\s+هم‌افزایی|\s+ترکیبی|\s+تلفیقی|\s+مهاری|\s+درمانی)?|مواجهه(?:\s+همزمان)?\s+با)\s+((?:(?!\b(?:بر|در|روی)\b).)+?)\s+و\s+((?:(?!\b(?:بر|در|روی)\b).)+?)\s+(?:بر|در|روی)', self.topic)
         if fa_pair_match:
             ag1_fa = fa_pair_match.group(1).strip()
             ag2_fa = fa_pair_match.group(2).strip()
@@ -1238,8 +1300,8 @@ class MasterResearchPipeline:
             n1 = f"{ag1_fa} ({en1})" if en1 and en1.lower() not in ag1_fa.lower() else ag1_fa
             n2 = f"{ag2_fa} ({en2})" if en2 and en2.lower() not in ag2_fa.lower() else ag2_fa
             interventions = [
-                {"name": n1, "chemical_or_biological_class": "عامل مداخله اول (استاندارد تحلیلی)", "role": "PRIMARY_AGENT"},
-                {"name": n2, "chemical_or_biological_class": "عامل مداخله دوم (هم‌افزا / کمکی)", "role": "SECONDARY_AGENT"}
+                {"name": n1, "synonyms": [en1] if en1 else [], "chemical_or_biological_class": "عامل مداخله اول (استاندارد تحلیلی)", "role": "PRIMARY_AGENT"},
+                {"name": n2, "synonyms": [en2] if en2 else [], "chemical_or_biological_class": "عامل مداخله دوم (هم‌افزا / کمکی)", "role": "SECONDARY_AGENT"}
             ]
         elif len(terms) >= 2:
             non_disease_terms = [t for t in terms if not any(w in t.lower() for w in ["neoplasm", "cancer", "carcinoma", "disease", "diabetes", "apoptosis", "synergism", "che", "oop"])]
@@ -1288,7 +1350,7 @@ class MasterResearchPipeline:
         if self.study_family in ["scoping_review", "evidence_synthesis"]:
             primary_outcomes = [
                 {"name": "توزیع، فراوانی و ویژگی‌های مطالعات اولیه در چارچوب JBI PCC", "type": "EVIDENCE_MAP", "measurement_unit": "فراوانی و درصد (%)"},
-                {"name": "ضریب توافق بین ارزیاب‌ها (Cohen's Kappa) و خلاصه شاخص‌های ایمنی (Risk Difference)", "type": "EFFICACY", "measurement_unit": "Kappa / RD (95% CI)"}
+                {"name": "ضریب توافق بین ارزیاب‌ها (Cohen's Kappa) و شاخص همبستگی درون‌طبقه‌ای (ICC)", "type": "EFFICACY", "measurement_unit": "Kappa / ICC (95% CI)"}
             ]
         elif self.study_family == "narrative_review":
             primary_outcomes = [
@@ -1583,7 +1645,7 @@ class MasterResearchPipeline:
             evidence_cards=cards_payload,
             biostats_report=biostats_rep,
             output_path=gate_path,
-            proposal_spec=self.spec_data,
+            proposal_spec={**(self.spec_data or {}), "study_family": self.study_family},
         )
         res["deterministic_gate_path"] = gate_path
 
@@ -1596,6 +1658,10 @@ class MasterResearchPipeline:
             deterministic_only=True,
         )
         res["revision_patch_plan_path"] = sro_path
+        res["deterministic_gate_passed"] = bool(gate_rep.get("passed", True))
+        if not res["deterministic_gate_passed"]:
+            res["status"] = "BLOCKED_DETERMINISTIC_GATE"
+        res["revision_patch_plan"] = sro_plan
 
         token_rep_path = os.path.join(self.output_dir, "RUN_TOKEN_REPORT.json")
         if os.path.exists(token_rep_path):

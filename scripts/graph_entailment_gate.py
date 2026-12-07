@@ -75,7 +75,8 @@ class GraphEntailmentGate:
             if n.get("pmid"):
                 self.known_pmids.add(str(n["pmid"]).strip())
             if n.get("doi"):
-                self.known_dois.add(str(n["doi"]).strip().lower())
+                norm_d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", str(n["doi"]).strip(), flags=re.IGNORECASE).lower().rstrip(".")
+                self.known_dois.add(norm_d)
 
         entities = self.concept_graph.get("entities", [])
         for e in entities:
@@ -118,7 +119,10 @@ class GraphEntailmentGate:
                 verified_citations.append(f"PMID:{pmid}")
 
         for doi in doi_matches:
-            clean_doi = doi.strip().rstrip(".,;)").lower()
+            d_s = doi.strip().rstrip(".,;")
+            while d_s.endswith(")") and d_s.count(")") > d_s.count("("):
+                d_s = d_s[:-1]
+            clean_doi = d_s.lower()
             if clean_doi not in self.known_dois:
                 invalid_citations.append(f"DOI:{clean_doi}")
             else:
@@ -188,8 +192,9 @@ class GraphEntailmentGate:
             if res["status"] == "REJECT":
                 rejected.append(res)
 
-        overall_density = sum(a.get("density_score", 0.5) for a in audited) / max(1, len(audited))
-        all_passed = (len(rejected) == 0) and (not audited or overall_density >= self.min_density)
+        scored = [a for a in audited if a.get("status") != "SKIP"]
+        overall_density = sum(a.get("density_score", 0.5) for a in scored) / max(1, len(scored)) if scored else 1.0
+        all_passed = (len(rejected) == 0) and (not scored or overall_density >= self.min_density)
 
         return {
             "section_name": section_name,

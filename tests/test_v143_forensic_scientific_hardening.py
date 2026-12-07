@@ -92,7 +92,7 @@ class TestV143ForensicScientificHardening(unittest.TestCase):
         vitro = SampleSizeCalculator.compute("in_vitro", {"groups": 4, "n_bio": 3})
         self.assertGreaterEqual(vitro.per_arm_n, 3)
 
-        usab = SampleSizeCalculator.compute("usability")
+        usab = SampleSizeCalculator.compute("usability", {"n_formative": 10, "n_sus": 30})
         self.assertEqual(usab.total_n, 40)
 
         scop = SampleSizeCalculator.compute("scoping_review")

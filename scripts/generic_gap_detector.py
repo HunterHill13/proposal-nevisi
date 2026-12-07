@@ -8,6 +8,7 @@ based on authentic evidence trails, boundary conditions, and study cohort charac
 """
 
 import json
+import re
 from typing import Dict, List, Any, Optional
 
 try:
@@ -79,10 +80,22 @@ class GenericGapDetector:
         interventions = target_model.get("interventions_or_exposures", [])
         if len(interventions) > 1:
             agent_names = [a.get("name", "") for a in interventions if a.get("name")]
-            agent_names_lower = [n.lower() for n in agent_names]
+            def _agent_tokens(ag: Any) -> List[str]:
+                if isinstance(ag, dict):
+                    raw_n = str(ag.get("name") or "")
+                    toks = [raw_n.lower()] if raw_n else []
+                    toks.extend(re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', raw_n.lower()))
+                    toks.extend(str(s).lower() for s in (ag.get("synonyms") or []) + (ag.get("mesh_terms") or []) if s)
+                    return [t for t in dict.fromkeys(toks) if t]
+                return [str(ag).lower()]
+
+            agent_token_lists = [_agent_tokens(a) for a in interventions if (a.get("name") if isinstance(a, dict) else a)]
             combo_studies = [
                 s for s in study_evidence
-                if all(a in f"{s.get('intervention_agent', '')} {s.get('title', '')} {s.get('abstract', '')}".lower() for a in agent_names_lower)
+                if all(
+                    any(tok in f"{s.get('intervention_agent', '')} {s.get('title', '')} {s.get('abstract', '')}".lower() for tok in toks)
+                    for toks in agent_token_lists
+                )
             ]
             if len(combo_studies) == 0:
                 agents_str = " و ".join(agent_names)
@@ -113,12 +126,14 @@ class GenericGapDetector:
                     "proposed_resolution": f"واکاوی کمی فعال‌سازی پروتئین، برش پروتئولیتیک و تغییرات بیان ژن در مسیر '{p_name_raw}'."
                 })
 
-        # 4. Safety & Dose Gap
+        # 4. Safety & Dose Gap (only for interventional / pharmacological archetypes)
+        fw_low = str(target_model.get("framework") or target_model.get("study_family") or "").lower()
+        is_interventional_dose = any(k in fw_low for k in ("in_vitro", "in_vivo", "animal", "clinical", "pico", "mechanistic", "pharma")) or not fw_low
         dose_studies = [
             s for s in study_evidence
             if s.get("dose_concentration_range") and "toxic" not in str(s.get("dose_concentration_range")).lower()
         ]
-        if len(dose_studies) < len(study_evidence) // 2:
+        if is_interventional_dose and len(dose_studies) < len(study_evidence) // 2:
             identified_gaps.append({
                 "gap_category": "DOSE_GAP",
                 "gap_category_fa": "شکاف پنجره دوز-پاسخ و ایمنی",

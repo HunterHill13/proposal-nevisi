@@ -1,4 +1,4 @@
-# Objective Quality & Scientific Rubric: Professor Namoosi (v14.2.0)
+# Objective Quality & Scientific Rubric: Professor Namoosi (v14.3.9)
 ## Objective Evaluation Criteria for Isolated Proposal Quality Auditing
 
 > **Scope:** This document is the exclusive and binding evaluation rubric executed by the 3-layer lean verification architecture (`professor-namoosi` + `scientific-methodology-critic` + `claim-evidence-entailment-auditor` + `sro_aggregator.py`, v14.3.9).  
@@ -40,6 +40,7 @@ Once all Hard Constraints pass, the isolated auditor verifies the following crit
   - **Diagnostic Accuracy:** Buderer sensitivity/specificity formula compliant with STARD guidelines.
   - **Usability & Digital Health:** Nielsen-Landauer problem discovery model and SUS scale sample sizing.
   - **Scoping Review / Evidence Synthesis:** PRISMA-ScR (Tricco 2018) / JBI (Peters 2020) search comprehensiveness and evidence saturation framework across >=3 international databases; PCC framework (Population, Concept, Context) with JBI data charting matrix. Strictly prohibits Cochran population formula, alpha, and power parameters.
+  - **Narrative Review:** SANRA 2019 quality framework with conceptual saturation and transparent search/selection criteria (no Cochran formula, alpha, or power parameters).
 - [ ] 100% numerical consistency between Section 22 sample sizes and Section 27 experimental arm/group counts.
 
 ### 2.3. Vancouver Citation Integrity & Monotonic Order
@@ -50,7 +51,7 @@ Once all Hard Constraints pass, the isolated auditor verifies the following crit
 ### 2.4. Zero-Bias Evidence Architecture & Epistemic Honesty
 - [ ] Dual-path literature retrieval executed (supporting vs. contradicting/adverse evidence).
 - [ ] If no negative or contradicting papers exist in international databases, an explicit publication bias caveat is injected into Sections 3 and 26.
-- [ ] Risk-of-bias framework matches the study archetype (`Cochrane RoB-2` / `CONSORT 2010` for clinical trials, `NOS` / `STROBE` for observational & health systems, `QUADAS-2` / `STARD 2015` for diagnostic, `SYRCLE` / `ARRIVE 2.0` for animal models, `ToxRTool` / `NTP OHAT` / `OECD GCCP` for in vitro, `PRISMA-ScR` / `JBI` with formal RoB omission note for scoping reviews, `Nielsen-Landauer` / `SUS` for usability).
+- [ ] Risk-of-bias framework matches the study archetype (`Cochrane RoB-2` / `CONSORT 2010` for clinical trials, `NOS` / `STROBE` for observational & health systems, `QUADAS-2` / `STARD 2015` for diagnostic, `SYRCLE` / `ARRIVE 2.0` for animal models, `ToxRTool` / `NTP OHAT` / `OECD GCCP` for in vitro, `PRISMA-ScR` / `JBI` with formal RoB omission note for scoping reviews, `SANRA 2019` for narrative reviews, `Nielsen-Landauer` / `SUS` for usability).
 
 ### 2.5. Stylometry, Prose Cadence & Burstiness
 - [ ] Sentence length distribution exhibits healthy statistical variance (standard deviation $\sigma \ge 8.0$ words per sentence).

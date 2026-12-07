@@ -46,7 +46,8 @@ class MultiDimensionalQAGate:
         }
 
         # 2. Bibliographic QA
-        bib_pass = bibliographic_data.get("verified_references", 0) >= bibliographic_data.get("total_references", 1) and bibliographic_data.get("unsupported_references", 0) == 0
+        total_refs = bibliographic_data.get("total_references", 0)
+        bib_pass = total_refs > 0 and bibliographic_data.get("verified_references", 0) >= total_refs and bibliographic_data.get("unsupported_references", 0) == 0
         results["2_BIBLIOGRAPHIC_QA"] = {
             "status": "PASS" if bib_pass else "FAIL",
             "details": f"{bibliographic_data.get('verified_references', 0)} / {bibliographic_data.get('total_references', 0)} references canonically verified."
@@ -56,7 +57,7 @@ class MultiDimensionalQAGate:
         evi_pass = evidence_data.get("untraced_numbers_count", 0) == 0 and evidence_data.get("studies_with_quantitative_data", 0) >= 1
         results["3_EVIDENCE_QA"] = {
             "status": "PASS" if evi_pass else "FAIL",
-            "details": "100% numerical traceability in evidence ledger; zero halluncinated quantitative metrics."
+            "details": "100% numerical traceability in evidence ledger; zero hallucinated quantitative metrics."
         }
 
         # 4. Citation QA
@@ -70,7 +71,7 @@ class MultiDimensionalQAGate:
         struct_pass = structural_data.get("PROPOSAL_STRUCTURE_VALIDATION") == "PASS"
         results["5_STRUCTURAL_QA"] = {
             "status": "PASS" if struct_pass else "FAIL",
-            "details": "All 14 institutional sections and 14 Section-13 sub-components present in strict order."
+            "details": "All 28 canonical Pajooheshyar sections (or legacy 14+14 structure) present in strict order."
         }
 
         # 6. Methodology QA
@@ -166,6 +167,7 @@ class MultiDimensionalQAGate:
             "EXPERIMENTAL_ANIMAL",
             "SCOPING_REVIEW",
             "NARRATIVE_REVIEW",
+            "NARRATIVE_REVIEW_SANRA",
             "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
             "USABILITY_AND_DIGITAL_HEALTH",
             "CLINICAL_RCT",

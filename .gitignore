@@ -10,6 +10,7 @@ output/
 scripts/output/
 proposal/
 .scratch/
+export_txt/
 ~$*
 *.zip
 *.egg-info/

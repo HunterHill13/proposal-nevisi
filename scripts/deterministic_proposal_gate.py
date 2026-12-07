@@ -17,7 +17,12 @@ import hashlib
 import json
 import os
 import re
+import sys
 from typing import Any, Dict, List, Optional, Tuple
+
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
 
 from core_policies import (
     SECTION_SPECS,
@@ -55,8 +60,14 @@ _NON_CITATION_PREFIX_RE = re.compile(
 _CIT_INNER_RE = re.compile(r"^\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–]\s*\d+)?)*$")
 
 _CELLULAR_LEAK_BASE_TERMS = [
-    r"MTT", r"IC50", r"Annexin\s*V", r"Chou-Talalay", r"DMEM", r"RPMI-1640", r"FBS",
+    r"MTT", r"IC50", r"Annexin\s*V", r"Chou-Talalay", r"DMEM", r"RPMI-1640",
+    r"(?:fetal\s+bovine\s+serum|\d+%\s*FBS|FBS\s*\+\s*DMEM|سرم\s+جنین\s+گاوی)",
+    r"کشت\s+سلولی", r"رده\s+سلولی", r"آپوپتوز", r"بلانک\s+بدون\s+سلول", r"فلوسایتومتری",
 ]
+_HARD04_NEGATION_RE = re.compile(
+    r"(?:فاقد\s+آزمایش\s+کشت\s+سلول|بدون\s+نیاز\s+به\s+کشت\s+سلول|عدم\s+استفاده\s+از|no\s+in\s+vitro|without\s+cell\s+culture)",
+    re.IGNORECASE,
+)
 
 
 def _build_cellular_leak_regex() -> re.Pattern:
@@ -137,18 +148,15 @@ def _parse_sec28_references(sec28_text: str) -> List[Tuple[int, str, str]]:
 
 
 def _extract_authors_and_et_al(ref_body: str) -> Tuple[List[str], bool]:
-    """Extracts author list before title boundary without breaking on initials like 'Smith J.A.,'."""
+    """Extracts author list before title boundary without breaking on initials or acronym/digit titles."""
     et_al_m = re.search(r"\bet\s+al\.?", ref_body, re.IGNORECASE)
     has_et_al = bool(et_al_m)
     if et_al_m:
         author_part = ref_body[:et_al_m.start()].strip().rstrip(",")
     else:
-        title_boundary = re.search(r"\.\s+(?=[A-Z][a-z]{1,}|[\u0600-\u06FF]{2,})", ref_body)
-        # Ensure we don't split inside single-letter initials like 'Smith J. A.'
+        title_boundary = re.search(r"\.\s+(?=(?:[A-Z][a-z]{1,}|A\s+[a-z]|[A-Z]{2,}|[0-9]|[\u0600-\u06FF]{2,}))(?![A-Z]\.)", ref_body)
         if title_boundary:
-            pos = title_boundary.start()
-            # Walk past short initial dots like 'J. A.' if followed by another comma+author
-            author_part = ref_body[:pos].strip()
+            author_part = ref_body[:title_boundary.start()].strip()
         else:
             author_part = ref_body
     authors = [a.strip() for a in author_part.split(",") if a.strip()]
@@ -189,7 +197,7 @@ def _check_citations(sections: Dict[int, str], evidence_cards: Optional[Dict[str
     unused_in_sec28 = sorted(ref_nums - set(in_text_nums))
     if unused_in_sec28:
         defects.append(_defect(
-            28, "Major", "UNUSED_SECTION28_REFERENCES",
+            28, "Blocker", "UNUSED_SECTION28_REFERENCES",
             f"Section 28 contains {len(unused_in_sec28)} unused reference(s) not cited in Sections 2-27: {unused_in_sec28[:10]}.",
             "Cite every Section 28 reference in text or remove unused entries.",
         ))
@@ -212,31 +220,95 @@ def _check_citations(sections: Dict[int, str], evidence_cards: Optional[Dict[str
                 quote=full_ln,
             ))
 
-    if evidence_cards and isinstance(evidence_cards.get("cards"), list):
-        allowed_pmids = {str(c.get("pmid")) for c in evidence_cards["cards"] if c.get("pmid")}
-        allowed_dois = {str(c.get("doi")).lower() for c in evidence_cards["cards"] if c.get("doi")}
-        for _, full_ln, _ in parsed_refs:
-            pm = re.search(r"PMID:\s*(\d+)", full_ln, re.IGNORECASE)
-            dm = re.search(r"10\.\d{4,9}/[-._;()/:A-Za-z0-9]+", full_ln)
-            if pm and allowed_pmids and pm.group(1) not in allowed_pmids:
+    # HARD-02: Enforce persistent identifier (PMID or DOI), duplicate detection, and [15, 25] bounds
+    seen_pmids: set = set()
+    seen_dois: set = set()
+    def _norm_doi(raw_d: Any) -> str:
+        d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", str(raw_d or "").strip(), flags=re.IGNORECASE).lower().rstrip(".,;")
+        while d.endswith(")") and d.count(")") > d.count("("):
+            d = d[:-1].rstrip(".,;")
+        return d
+
+    allowed_pmids = {str(c.get("pmid")) for c in (evidence_cards or {}).get("cards", []) if c.get("pmid")}
+    allowed_dois = {_norm_doi(c.get("doi")) for c in (evidence_cards or {}).get("cards", []) if c.get("doi")}
+    card_by_pmid = {str(c.get("pmid")): c for c in (evidence_cards or {}).get("cards", []) if c.get("pmid")}
+    card_by_doi = {_norm_doi(c.get("doi")): c for c in (evidence_cards or {}).get("cards", []) if c.get("doi")}
+    for _, full_ln, _ in parsed_refs:
+        pm = re.search(r"PMID:\s*(\d+)", full_ln, re.IGNORECASE)
+        dm = re.search(r"10\.\d{4,9}/[-._;()/:A-Za-z0-9]+", full_ln)
+        if not pm and not dm:
+            defects.append(_defect(
+                28, "Blocker", "MISSING_PERSISTENT_IDENTIFIER_HARD_02",
+                f"Reference lacks both PMID and DOI (HARD-02): {full_ln[:80]}",
+                "Include a valid PMID or DOI from EVIDENCE_CARDS.json for every reference.",
+                quote=full_ln,
+            ))
+            continue
+        if pm:
+            p_val = pm.group(1)
+            if p_val in seen_pmids:
+                defects.append(_defect(
+                    28, "Blocker", "DUPLICATE_REFERENCE_HARD_02",
+                    f"Duplicate PMID {p_val} in Section 28.",
+                    "Remove duplicate references and renumber sequentially.",
+                    quote=full_ln,
+                ))
+            seen_pmids.add(p_val)
+            doi_verified_without_card_pmid = bool(
+                dm and _norm_doi(dm.group(0)) in card_by_doi and not str(card_by_doi[_norm_doi(dm.group(0))].get("pmid") or "").strip()
+            )
+            if (allowed_pmids or allowed_dois) and p_val not in allowed_pmids and not doi_verified_without_card_pmid:
                 defects.append(_defect(
                     28, "Blocker", "UNREGISTERED_REFERENCE_PMID",
-                    f"PMID {pm.group(1)} in Section 28 is not in EVIDENCE_CARDS.json.",
+                    f"PMID {p_val} in Section 28 is not in EVIDENCE_CARDS.json.",
                     "Use only verified references from EVIDENCE_CARDS.json.",
                     quote=full_ln,
                 ))
-            elif dm and allowed_dois and dm.group(0).lower().rstrip(".") not in allowed_dois and not pm:
+        if dm:
+            d_val = _norm_doi(dm.group(0))
+            if d_val in seen_dois:
+                defects.append(_defect(
+                    28, "Blocker", "DUPLICATE_REFERENCE_HARD_02",
+                    f"Duplicate DOI {d_val} in Section 28.",
+                    "Remove duplicate references and renumber sequentially.",
+                    quote=full_ln,
+                ))
+            seen_dois.add(d_val)
+            pmid_verified_without_card_doi = bool(
+                pm and pm.group(1) in card_by_pmid and not _norm_doi(card_by_pmid[pm.group(1)].get("doi"))
+            )
+            if allowed_dois and d_val not in allowed_dois and not pmid_verified_without_card_doi:
                 defects.append(_defect(
                     28, "Blocker", "UNREGISTERED_REFERENCE_DOI",
-                    f"DOI {dm.group(0)} in Section 28 is not in EVIDENCE_CARDS.json.",
+                    f"DOI {d_val} in Section 28 is not in EVIDENCE_CARDS.json.",
                     "Use only verified references from EVIDENCE_CARDS.json.",
                     quote=full_ln,
                 ))
+
+    if parsed_refs:
+        if len(parsed_refs) > 25 or (len(parsed_refs) < 15 and evidence_cards and len(evidence_cards.get("cards") or []) >= 15):
+            defects.append(_defect(
+                28, "Blocker", "REFERENCE_COUNT_OUT_OF_BOUNDS",
+                f"Section 28 has {len(parsed_refs)} references (required: 15-25).",
+                "Ensure Section 28 contains between 15 and 25 verified references.",
+            ))
+        elif len(parsed_refs) < 15:
+            defects.append(_defect(
+                28, "Major", "LOW_REFERENCE_COUNT",
+                f"Section 28 has {len(parsed_refs)} references (< 15 minimum).",
+                "Include at least 15 verified references in Section 28.",
+            ))
+    elif 28 in sections:
+        defects.append(_defect(
+            28, "Blocker", "REFERENCE_COUNT_OUT_OF_BOUNDS",
+            "Section 28 contains 0 numbered Vancouver references (required: 15-25).",
+            "Include between 15 and 25 numbered verified references in Section 28.",
+        ))
 
     return defects
 
 
-def _check_biostats_parity(sections: Dict[int, str], biostats_report: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _check_biostats_parity(sections: Dict[int, str], biostats_report: Dict[str, Any], archetype: str = "") -> List[Dict[str, Any]]:
     defects: List[Dict[str, Any]] = []
     if "sha256_hash" in biostats_report:
         canonical = {k: v for k, v in biostats_report.items() if k != "sha256_hash"}
@@ -254,6 +326,15 @@ def _check_biostats_parity(sections: Dict[int, str], biostats_report: Dict[str, 
     sec27_norm = normalize_digits_to_ascii(sections.get(27, ""))
     comp = biostats_report.get("computed_values") or {}
     expected_n = comp.get("n_final") or comp.get("final_n") or comp.get("required_n_total") or comp.get("total_n")
+    status = str(biostats_report.get("status") or "").upper()
+    if archetype not in ("scoping_review", "narrative_review") and (
+        status in ("SAMPLE_SIZE_REQUIRES_INPUT", "UNVERIFIED") or (expected_n is None and status != "COMPUTED")
+    ):
+        defects.append(_defect(
+            22, "Blocker", "BIOSTATS_UNVERIFIED_OR_INCOMPLETE",
+            f"BIOSTATS_REPORT.json status='{status or 'MISSING_N'}' is unverified for parametric archetype '{archetype or 'unknown'}'.",
+            "Compute verified sample size in BIOSTATS_REPORT.json before Gate 2.",
+        ))
     if expected_n is not None:
         claimed_n = BiostatisticalValidator.extract_claimed_n(sec22_norm)
         if claimed_n is None or claimed_n != int(expected_n):
@@ -269,6 +350,46 @@ def _check_biostats_parity(sections: Dict[int, str], biostats_report: Dict[str, 
                 f"Section 27 claimed N={sec27_n} drifts from computed N={expected_n} in BIOSTATS_REPORT.json.",
                 f"Synchronize Section 27 sample size to N={expected_n} per BIOSTATS_REPORT.json.",
             ))
+
+    # Extended parameter parity: n_per_arm, alpha, power, effect_size, prevalence, deff
+    param_checks = [
+        ("n_per_arm", r"(?:(?:در\s+هر\s+(?:گروه|بازو)|per\s+arm|per\s+group)\D{0,15}(\d+)|(\d+)\s*\$?\s*(?:نفر\s+)?(?:در\s+هر|به\s+ازای\s+هر)\s+(?:گروه|بازو))"),
+        ("alpha", r"(?:آلفا|alpha|\\alpha|α)\s*[=:]?\s*(0\.\d+)"),
+        ("deff", r"(?:DEFF|اثر\s+طرح)\s*[=:]?\s*(\d+(?:\.\d+)?)"),
+    ]
+    for key, pat in param_checks:
+        expected_val = comp.get(key)
+        if expected_val is not None:
+            m = re.search(pat, sec22_norm, re.IGNORECASE)
+            if m:
+                val_str = next((g for g in m.groups() if g is not None), None)
+                if val_str is None:
+                    continue
+                try:
+                    if abs(float(val_str) - float(expected_val)) > 1e-3:
+                        defects.append(_defect(
+                            22, "Blocker", "BIOSTATS_PARAM_MISMATCH",
+                            f"Section 22 {key}={val_str} mismatches BIOSTATS_REPORT.json {key}={expected_val}.",
+                            f"Update Section 22 {key} to {expected_val} per BIOSTATS_REPORT.json.",
+                        ))
+                except ValueError:
+                    pass
+    if comp.get("power") is not None:
+        exp_pow = float(comp["power"])
+        m_pow = re.search(r"(?:توان|power)\D{0,20}(\d+(?:\.\d+)?)\s*(%|درصد)?", sec22_norm, re.IGNORECASE)
+        if m_pow:
+            try:
+                val = float(m_pow.group(1))
+                if m_pow.group(2) or val > 1.0:
+                    val /= 100.0
+                if abs(val - exp_pow) > 0.02:
+                    defects.append(_defect(
+                        22, "Blocker", "BIOSTATS_PARAM_MISMATCH",
+                        f"Section 22 power={val:.2f} mismatches BIOSTATS_REPORT.json power={exp_pow:.2f}.",
+                        f"Update Section 22 power to {exp_pow} per BIOSTATS_REPORT.json.",
+                    ))
+            except ValueError:
+                pass
     return defects
 
 
@@ -293,7 +414,6 @@ def run_deterministic_gate(
         ))
 
     # 2. Placeholders, LaTeX balance ($$ and single $), raw LaTeX leak, ZWNJ, and AI cliches
-    typo_linter = PersianMedicalTypographyLinter()
     cliche_engine = PersianAIClicheEngine()
 
     for sid, body in sorted(sections.items()):
@@ -321,7 +441,7 @@ def run_deterministic_gate(
                     f"Unbalanced single '$' inline math delimiter in Section {sid}.",
                     "Ensure every inline '$' delimiter is properly paired.",
                 ))
-            without_all_math = re.sub(r"\$[^$]+\$", " ", without_escaped)
+            without_all_math = re.sub(r"\$[^$]+\$|\\\[.*?\\\]|\\\(.*?\\\)", " ", without_escaped, flags=re.DOTALL)
             raw_latex = re.search(r"\\(?:frac|sqrt|begin|end)\b", without_all_math)
             if raw_latex:
                 defects.append(_defect(
@@ -368,11 +488,18 @@ def run_deterministic_gate(
 
     vanc_res = audit_vancouver_range_and_sentence_case(full_md)
     for ur in vanc_res.get("uncompressed_ranges", [])[:3]:
+        marker = str(ur.get("marker", ""))
+        target_sid = 2
+        if marker:
+            for sid_k, sec_body in sorted(sections.items()):
+                if 1 <= sid_k <= 27 and marker in normalize_digits_to_ascii(sec_body):
+                    target_sid = sid_k
+                    break
         defects.append(_defect(
-            2, "Minor", "VANCOUVER_RANGE_UNCOMPRESSED",
+            target_sid, "Minor", "VANCOUVER_RANGE_UNCOMPRESSED",
             f"Consecutive citation list {ur.get('marker')} should be compressed to {ur.get('suggested')}.",
             f"Replace {ur.get('marker')} with {ur.get('suggested')}.",
-            quote=str(ur.get("marker", "")),
+            quote=marker,
         ))
     for tc in vanc_res.get("title_case_drifts", [])[:3]:
         defects.append(_defect(
@@ -382,15 +509,24 @@ def run_deterministic_gate(
             quote=str(tc.get("title_excerpt", tc.get("entry_excerpt", ""))),
         ))
 
-    echo_res = detect_intra_sentence_phrase_echo(full_md)
-    if echo_res.get("has_echo"):
-        for ec in echo_res.get("echoes", [])[:3]:
-            defects.append(_defect(
-                2, "Minor", "INTRA_SENTENCE_PHRASE_ECHO",
-                f"Repeated phrase echo detected: '{ec.get('phrase', '')}'.",
-                "Eliminate duplicated n-gram echo within the sentence.",
-                quote=str(ec.get("phrase", "")),
-            ))
+    echo_count = 0
+    for sid_k, sec_body in sorted(sections.items()):
+        if sid_k == 28 or not sec_body.strip():
+            continue
+        echo_res = detect_intra_sentence_phrase_echo(sec_body)
+        if echo_res.get("has_echo"):
+            for ec in echo_res.get("echoes", []):
+                defects.append(_defect(
+                    sid_k, "Minor", "INTRA_SENTENCE_PHRASE_ECHO",
+                    f"Repeated phrase echo detected: '{ec.get('phrase', '')}'.",
+                    "Eliminate duplicated n-gram echo within the sentence.",
+                    quote=str(ec.get("phrase", "")),
+                ))
+                echo_count += 1
+                if echo_count >= 3:
+                    break
+        if echo_count >= 3:
+            break
     sec11_lint = lint_section11_variable_table(full_md)
     if not sec11_lint.get("is_consistent", True):
         for v in sec11_lint.get("violations", [])[:5]:
@@ -401,19 +537,30 @@ def run_deterministic_gate(
                 quote=str(v.get("variable", "")),
             ))
 
-    # 5. Cross-domain contamination (HARD-04)
+    # 5. Cross-domain contamination (HARD-04) across Sections 1 and 4-27 (Sec 2-3 may cite preclinical lit)
     archetype = classify_study_archetype(proposal_spec or {}, sections)
     if archetype in _NON_CELLULAR_ARCHETYPES:
-        for sid in (6, 11, 13, 14, 15, 19, 22, 23, 27):
+        target_sids = (13, 19, 20, 21, 22, 25, 27) if archetype in ("scoping_review", "narrative_review") else (1, *range(4, 28))
+        for sid in target_sids:
             sec_text = sections.get(sid, "")
-            m = _CELLULAR_LEAK_RE.search(sec_text)
-            if m:
+            for m in _CELLULAR_LEAK_RE.finditer(sec_text):
+                tok = m.group(0)
+                if archetype == "diagnostic" and "فلوسایتومتری" in tok:
+                    continue
+                window = sec_text[max(0, m.start() - 60):min(len(sec_text), m.end() + 40)]
+                if tok.upper() == "AGS" and not any(c in window.lower() for c in ("cell", "رده", "کشت")):
+                    continue
+                if archetype in ("clinical_rct", "diagnostic", "epidemiological") and "آپوپتوز" in tok:
+                    continue
+                if _HARD04_NEGATION_RE.search(window):
+                    continue
                 defects.append(_defect(
                     sid, "Blocker", "HARD_04_DOMAIN_CONTAMINATION",
-                    f"In-vitro/cellular token '{m.group(0)}' leaked into {archetype} Section {sid} (HARD-04).",
-                    f"Remove cellular/in-vitro entity '{m.group(0)}' from non-cellular {archetype} proposal.",
-                    quote=m.group(0),
+                    f"In-vitro/cellular token '{tok}' leaked into {archetype} Section {sid} (HARD-04).",
+                    f"Remove cellular/in-vitro entity '{tok}' from non-cellular {archetype} proposal.",
+                    quote=tok,
                 ))
+                break
 
     # 6. Cross-section terminology consistency
     if len(sections) >= 5:
@@ -428,7 +575,13 @@ def run_deterministic_gate(
 
     # 7. Section 22 vs BIOSTATS_REPORT.json
     if biostats_report and isinstance(biostats_report, dict):
-        defects.extend(_check_biostats_parity(sections, biostats_report))
+        defects.extend(_check_biostats_parity(sections, biostats_report, archetype=archetype))
+    elif archetype in ("clinical_rct", "in_vivo", "in_vitro", "health_systems", "epidemiological", "diagnostic", "usability"):
+        defects.append(_defect(
+            22, "Blocker", "MISSING_BIOSTATS_REPORT",
+            f"BIOSTATS_REPORT.json is missing or empty for quantitative archetype '{archetype}'.",
+            "Generate and pass BIOSTATS_REPORT.json via verify_biostatistics.py before Gate 2.",
+        ))
 
     blocker_count = sum(1 for d in defects if d["sev"] == "Blocker")
     report = {

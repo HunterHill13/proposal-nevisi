@@ -12,24 +12,39 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 import warnings
 from typing import Dict, Optional
 
-from core_policies import SECTION_SPECS, parse_proposal_sections
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
+
+try:
+    from core_policies import SECTION_SPECS, parse_proposal_sections
+except ImportError:
+    from scripts.core_policies import SECTION_SPECS, parse_proposal_sections
 
 
 def _atomic_write_text(path: str, content: str) -> None:
     abs_path = os.path.abspath(path)
-    os.makedirs(os.path.dirname(abs_path), exist_ok=True)
-    tmp_path = f"{abs_path}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        f.write(content)
-    os.replace(tmp_path, abs_path)
+    parent = os.path.dirname(abs_path)
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".tmp_", suffix=".part", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(tmp_path, abs_path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
 
 
 def render_proposal_markdown(sections: Dict[str, str]) -> str:
     """Deterministically renders proposal.md from proposal_sections.json ("1".."28")."""
-    parts: list[str] = ["# پروپوزال طرح تحقیقاتی دانشگاهی (ساختار ۲۸ بخشی مصوب)", ""]
+    preamble = str(sections.get("_preamble") or sections.get("0") or sections.get(0) or "").strip()
+    parts: list[str] = [preamble, ""] if preamble else ["# پیشنهاد طرح پژوهشی دانشگاهی (ساختار ۲۸ بخشی پژوهشیار)", ""]
     for sid in sorted(SECTION_SPECS.keys()):
         spec = SECTION_SPECS[sid]
         body = str(sections.get(str(sid)) or sections.get(sid) or "").strip()
@@ -48,7 +63,7 @@ def apply_section_patches(
     proposal_md_path: Optional[str] = None,
 ) -> Dict[str, str]:
     """Replaces ONLY the patched section keys in proposal_sections.json and re-renders proposal.md."""
-    updated = {str(k): str(v) for k, v in sections.items()}
+    updated = {str(k): ("" if v is None else str(v)) for k, v in sections.items()}
     valid_keys = {str(i) for i in range(1, 29)}
     for k, v in patched_sections.items():
         key_str = str(k)
@@ -56,6 +71,8 @@ def apply_section_patches(
             raise ValueError(f"Invalid section key '{k}'; must be 1..28.")
         if updated and key_str not in updated:
             warnings.warn(f"Patch targets previously absent section key '{key_str}'.", UserWarning)
+        if v is None:
+            continue
         updated[key_str] = str(v).strip()
 
     if sections_json_path:

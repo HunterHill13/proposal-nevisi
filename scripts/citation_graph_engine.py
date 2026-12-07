@@ -18,7 +18,9 @@ Implements:
 """
 
 import os
+import re
 import sys
+import html
 import json
 import math
 import time
@@ -67,8 +69,12 @@ class CitationGraphEngine:
                     return v
             return None
 
+        try:
+            from core_policies import VERSION_DISPLAY as _VER
+        except Exception:
+            _VER = "v14.3.9"
         headers = {
-            "User-Agent": f"proposal-nevisi-citation-engine/12.0 (mailto:{self.polite_email})"
+            "User-Agent": f"proposal-nevisi-citation-engine/{_VER.lstrip('v')} (mailto:{self.polite_email})"
         }
         req = urllib.request.Request(url, headers=headers)
         for attempt in range(3):
@@ -82,7 +88,7 @@ class CitationGraphEngine:
 
     def add_seed_paper(self, identifier: str, metadata: Optional[Dict[str, Any]] = None) -> Optional[str]:
         """Resolves seed paper by PMID, DOI, or OpenAlex ID and registers it."""
-        clean_id = identifier.strip()
+        clean_id = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", identifier.strip(), flags=re.IGNORECASE)
 
         if self.offline_mode and metadata:
             node_id = self.add_work_node(metadata, is_seed=True)
@@ -131,7 +137,8 @@ class CitationGraphEngine:
         title = item.get("title") or None
         journal = item.get("journal") or None
         raw_year = item.get("year") or item.get("publication_year")
-        year = int(raw_year) if raw_year else None
+        ym = re.search(r"\b(19|20)\d{2}\b", str(raw_year)) if raw_year else None
+        year = int(ym.group(0)) if ym else None
         authors = item.get("authors") if isinstance(item.get("authors"), list) else []
         missing_fields = []
         if not title:
@@ -232,7 +239,7 @@ class CitationGraphEngine:
         title = item.get("title") or None
         journal = ((item.get("primary_location") or {}).get("source") or {}).get("display_name") or None
         year = item.get("publication_year") or None
-        authors_sliced = authors[:6]
+        authors_sliced = authors[:7]
         missing_fields = []
         if not title:
             missing_fields.append("title")
@@ -253,10 +260,11 @@ class CitationGraphEngine:
             "journal": journal,
             "year": year,
             "authors": authors_sliced,
+            "total_authors_count": len(authors),
             "metadata_complete": metadata_complete,
             "missing_metadata_fields": missing_fields,
             "citable": metadata_complete,
-            "abstract": abstract_text[:2000],
+            "abstract": abstract_text[:5000],
             "citation_count": item.get("cited_by_count", 0),
             "influential_citation_count": 0,
             "referenced_works": referenced_works,
@@ -327,14 +335,16 @@ class CitationGraphEngine:
             # 1. Backward Chaining (References)
             ref_ids = seed_data.get("referenced_works", [])[:max_refs_per_seed]
             if ref_ids and not self.offline_mode:
-                filter_str = "|".join(ref_ids[:25])
-                url = f"{self.OPENALEX_WORKS_URL}?filter=openalex_id:{filter_str}&mailto={self.polite_email}"
-                data = self._fetch_url_json(url)
-                if data and "results" in data:
-                    for res in data["results"]:
-                        child_id = self._ingest_openalex_work(res, is_seed=False)
-                        self.add_citation_edge(seed_id, child_id, "CITES")
-                        added_refs += 1
+                for b_start in range(0, len(ref_ids), 25):
+                    batch = ref_ids[b_start:b_start + 25]
+                    filter_str = "|".join(batch)
+                    url = f"{self.OPENALEX_WORKS_URL}?filter=openalex_id:{filter_str}&per-page=25&mailto={self.polite_email}"
+                    data = self._fetch_url_json(url)
+                    if data and "results" in data:
+                        for res in data["results"]:
+                            child_id = self._ingest_openalex_work(res, is_seed=False)
+                            self.add_citation_edge(seed_id, child_id, "CITES")
+                            added_refs += 1
 
             # 2. Forward Chaining (Citations)
             if not self.offline_mode:
@@ -347,6 +357,12 @@ class CitationGraphEngine:
                             parent_id = self._ingest_openalex_work(res, is_seed=False)
                             self.add_citation_edge(parent_id, seed_id, "CITES")
                             added_cites += 1
+
+        # 3. Link intra-graph citations among all existing nodes
+        for nid, node in list(self.nodes.items()):
+            for ref in node.get("referenced_works", []):
+                if ref in self.nodes and ref != nid:
+                    self.add_citation_edge(nid, ref, "CITES")
 
         return {"added_references": added_refs, "added_citations": added_cites}
 
@@ -536,42 +552,69 @@ class CitationGraphEngine:
 
     def compute_hummon_doreian_main_path(self) -> List[str]:
         """
-        Computes the Main Scientific Backbone Trajectory via Search Path Count (SPC).
-        Finds the critical sequence of papers from root origins to current frontier.
+        Computes the Main Scientific Backbone Trajectory via DAG Topological Search Path Count (SPC).
+        N_sources(u) = paths from any root to u; N_sinks(v) = paths from v to any sink.
+        SPC(u -> v) = N_sources(u) * N_sinks(v).
         """
         node_ids = list(self.nodes.keys())
         if len(node_ids) < 2:
             return node_ids
 
-        # Count paths from roots (papers citing nobody in graph)
-        # and paths to sinks (papers not cited by anybody in graph)
-        roots = [nid for nid in node_ids if len(self.adjacency_out.get(nid, set())) == 0]
-        sinks = [nid for nid in node_ids if len(self.adjacency_in.get(nid, set())) == 0]
+        fwd: Dict[str, List[str]] = {
+            nid: [c for c in self.adjacency_in.get(nid, set()) if c in self.nodes and c != nid]
+            for nid in node_ids
+        }
+        in_deg = {nid: 0 for nid in node_ids}
+        for u in node_ids:
+            for v in fwd[u]:
+                in_deg[v] += 1
 
-        year_valid_nids = [nid for nid in node_ids if isinstance(self.nodes[nid].get("year"), int)]
+        queue = [nid for nid in node_ids if in_deg[nid] == 0]
+        topo_order: List[str] = []
+        seen = set()
+        while queue:
+            u = queue.pop(0)
+            if u in seen:
+                continue
+            seen.add(u)
+            topo_order.append(u)
+            for v in fwd[u]:
+                in_deg[v] -= 1
+                if in_deg[v] <= 0 and v not in seen:
+                    queue.append(v)
+        for nid in node_ids:
+            if nid not in seen:
+                topo_order.append(nid)
+
+        roots = [nid for nid in node_ids if len(self.adjacency_out.get(nid, set()) & set(node_ids)) == 0]
+        sinks = {nid for nid in node_ids if not fwd[nid]}
         if not roots:
-            if year_valid_nids:
-                roots = [min(year_valid_nids, key=lambda nid: self.nodes[nid]["year"])]
-            else:
-                roots = [node_ids[0]]
+            year_valid = [nid for nid in node_ids if isinstance(self.nodes[nid].get("year"), int)]
+            roots = [min(year_valid, key=lambda n: self.nodes[n]["year"])] if year_valid else [topo_order[0]]
         if not sinks:
-            if year_valid_nids:
-                sinks = [max(year_valid_nids, key=lambda nid: self.nodes[nid]["year"])]
-            else:
-                sinks = [node_ids[-1]]
+            sinks = {topo_order[-1]}
 
-        # Greedy traversal from most authoritative root to sink
-        current = max(roots, key=lambda r: self.nodes[r]["scores"].get("authority_score", 0))
+        n_sources: Dict[str, int] = {nid: (1 if nid in roots else 0) for nid in node_ids}
+        pos = {nid: idx for idx, nid in enumerate(topo_order)}
+        for u in topo_order:
+            for v in fwd[u]:
+                if pos[v] > pos[u]:
+                    n_sources[v] += n_sources[u]
+
+        n_sinks: Dict[str, int] = {nid: (1 if nid in sinks else 0) for nid in node_ids}
+        for u in reversed(topo_order):
+            for v in fwd[u]:
+                if pos[v] > pos[u]:
+                    n_sinks[u] += n_sinks[v]
+
+        current = max(roots, key=lambda r: n_sources[r] * max(n_sinks[r], 1))
         main_path = [current]
         visited = {current}
-
         while current not in sinks and len(visited) < len(node_ids):
-            # Inspect forward citing papers
-            citing = [c for c in self.adjacency_in.get(current, set()) if c in self.nodes and c not in visited]
-            if not citing:
+            candidates = [v for v in fwd[current] if v not in visited and pos[v] > pos[current]]
+            if not candidates:
                 break
-            # Pick citing paper with highest PageRank
-            next_node = max(citing, key=lambda c: self.nodes[c]["scores"].get("personalized_pagerank", 0))
+            next_node = max(candidates, key=lambda v: (n_sources[current] * n_sinks[v], self.nodes[v]["scores"].get("personalized_pagerank", 0)))
             visited.add(next_node)
             main_path.append(next_node)
             current = next_node
@@ -661,6 +704,8 @@ class CitationGraphEngine:
         for nid, n in self.nodes.items():
             if not n.get("title"):
                 violations.append(f"Node {nid} has missing title")
+            if n.get("year") is None:
+                violations.append(f"Node {nid} has missing year")
             if not n.get("doi") and not n.get("pmid") and not nid.upper().startswith("W"):
                 violations.append(f"Node {nid} lacks persistent identifier (DOI/PMID/OpenAlex)")
 
@@ -749,15 +794,20 @@ class CitationGraphEngine:
                 }
             })
 
-        cy_json_str = json.dumps(cy_elements, ensure_ascii=False)
+        cy_json_str = json.dumps(cy_elements, ensure_ascii=False).replace("</", "<\\/")
         metadata = graph_data["metadata"]
+        safe_topic = html.escape(str(metadata.get("topic_query", "Biomedical Proposal")))
 
+        try:
+            from core_policies import VERSION_DISPLAY as _HTML_VER
+        except Exception:
+            _HTML_VER = "v14.3.9"
         html_template = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Literature Citation & Concept Graph - {metadata.get('topic_query', 'Biomedical Proposal')}</title>
+  <title>Literature Citation & Concept Graph - {safe_topic}</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
   <style>
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
@@ -874,7 +924,7 @@ class CitationGraphEngine:
   <header>
     <h1>
       <span>Biomedical Citation Network</span>
-      <span class="badge">v12.0</span>
+      <span class="badge">{_HTML_VER}</span>
     </h1>
     <div class="controls">
       <input type="text" id="search-input" placeholder="Search title or PMID..." />
@@ -895,7 +945,7 @@ class CitationGraphEngine:
     <aside id="sidebar">
       <div class="panel-card">
         <h3>Network Summary</h3>
-        <p><strong>Query:</strong> {metadata.get('topic_query')}</p>
+        <p><strong>Query:</strong> {safe_topic}</p>
         <p><strong>Total Works:</strong> {len(graph_data['nodes'])} papers</p>
         <p><strong>Total Edges:</strong> {len(graph_data['edges'])} citation links</p>
         <p><strong>Backbone Trajectory:</strong> {len(graph_data.get('main_path', []))} pivotal papers</p>

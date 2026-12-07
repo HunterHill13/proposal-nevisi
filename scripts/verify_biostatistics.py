@@ -263,10 +263,17 @@ def compute_anova_power_and_n(
             return _ncf_power(df1, df2, ncp, alpha)
 
         def _solve_n() -> int:
-            n_cur = num_groups + 2
-            while n_cur < 100_000 and _power_fn(n_cur) < target_power:
-                n_cur += 1
-            return n_cur
+            lo = num_groups + 2
+            hi = 100_000
+            if _power_fn(hi) < target_power:
+                return hi
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if _power_fn(mid) >= target_power:
+                    hi = mid
+                else:
+                    lo = mid + 1
+            return lo
 
     try:
         required_n = _solve_n()
@@ -491,9 +498,13 @@ class SampleSizeCalculator:
             elif any(t in fam for t in ("scoping", "systematic", "review", "synthesis")):
                 canonical = "scoping_review"
 
-        alpha = float(params.get("alpha", 0.05))
-        power = float(params.get("power", 0.80))
-        dropout = float(params.get("dropout", params.get("attrition", 0.0)))
+        alpha = float(params["alpha"]) if params.get("alpha") is not None else 0.05
+        power = float(params["power"]) if params.get("power") is not None else 0.80
+        raw_dropout = next(
+            (params.get(k) for k in ("dropout", "dropout_rate", "attrition", "attrition_rate") if params.get(k) is not None),
+            None,
+        )
+        dropout = float(raw_dropout) if raw_dropout is not None else 0.0
         if dropout > 1.0:
             dropout /= 100.0
         dropout = min(max(dropout, 0.0), 0.50)
@@ -517,7 +528,7 @@ class SampleSizeCalculator:
                 )
             p = float(p)
             d = float(d)
-            deff = float(params.get("deff", 1.0))
+            deff = float(params["deff"]) if params.get("deff") is not None else 1.0
             pop_size = params.get("population_size")
             num_pred = params.get("num_predictors")
             event_rate = params.get("event_rate")
@@ -552,13 +563,13 @@ class SampleSizeCalculator:
             )
 
         if canonical == "clinical_rct":
-            sub_formula = str(params.get("sub_formula", "")).lower().strip()
+            sub_formula = str(params.get("sub_formula") or "").lower().strip()
             if not sub_formula:
-                if "p1" in params and "p2" in params:
+                if params.get("p1") is not None and params.get("p2") is not None:
                     sub_formula = "two_proportions"
-                elif "hr" in params or "hazard_ratio" in params:
+                elif params.get("hr") is not None or params.get("hazard_ratio") is not None:
                     sub_formula = "survival_logrank"
-                elif "margin" in params or "delta_ni" in params:
+                elif params.get("margin") is not None or params.get("delta_ni") is not None:
                     sub_formula = "non_inferiority"
                 elif params.get("paired") or params.get("crossover"):
                     sub_formula = "paired_crossover"
@@ -566,7 +577,7 @@ class SampleSizeCalculator:
                     sub_formula = "two_means"
 
             if sub_formula == "two_proportions":
-                if "p1" not in params or "p2" not in params:
+                if params.get("p1") is None or params.get("p2") is None:
                     return SampleSizeCalculationResult(
                         study_family=canonical,
                         formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
@@ -586,7 +597,7 @@ class SampleSizeCalculator:
                 eq = r"$$n_{arm} = \frac{\left(Z_{1-\alpha/2}\sqrt{2\bar{p}(1-\bar{p})} + Z_{1-\beta}\sqrt{p_1(1-p_1)+p_2(1-p_2)}\right)^2}{(p_1 - p_2)^2}$$"
                 used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "p1": p1, "p2": p2, "dropout": dropout}
             elif sub_formula == "non_inferiority":
-                if "sigma" not in params or ("margin" not in params and "delta_ni" not in params):
+                if params.get("sigma") is None or (params.get("margin") is None and params.get("delta_ni") is None):
                     return SampleSizeCalculationResult(
                         study_family=canonical,
                         formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
@@ -596,7 +607,7 @@ class SampleSizeCalculator:
                     )
                 z_a_one = cls.z_alpha(alpha, two_sided=False)
                 sigma = float(params["sigma"])
-                margin = float(params.get("margin", params.get("delta_ni")))
+                margin = float(params["margin"] if params.get("margin") is not None else params["delta_ni"])
                 if margin <= 0.0 or sigma <= 0.0:
                     raise ValueError("sigma and margin must be > 0.")
                 n_arm = math.ceil((2.0 * ((z_a_one + z_b) ** 2) * (sigma ** 2)) / (margin ** 2))
@@ -604,9 +615,9 @@ class SampleSizeCalculator:
                     n_arm = math.ceil(n_arm / (1.0 - dropout))
                 total_n = n_arm * 2
                 eq = r"$$n_{arm} = \frac{2(Z_{1-\alpha} + Z_{1-\beta})^2 \sigma^2}{\Delta_{NI}^2}$$"
-                used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "sigma": sigma, "margin": margin}
+                used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "sigma": sigma, "margin": margin, "dropout": dropout}
             elif sub_formula == "survival_logrank":
-                if ("hr" not in params and "hazard_ratio" not in params) or "event_rate" not in params:
+                if (params.get("hr") is None and params.get("hazard_ratio") is None) or params.get("event_rate") is None:
                     return SampleSizeCalculationResult(
                         study_family=canonical,
                         formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
@@ -614,8 +625,8 @@ class SampleSizeCalculator:
                         per_arm_n=None,
                         parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["hr", "event_rate"]},
                     )
-                hr = float(params.get("hr", params.get("hazard_ratio")))
-                p_alloc = float(params.get("p_alloc", 0.50))
+                hr = float(params["hr"] if params.get("hr") is not None else params["hazard_ratio"])
+                p_alloc = float(params["p_alloc"]) if params.get("p_alloc") is not None else 0.50
                 event_rate = float(params["event_rate"])
                 if hr <= 0.0 or hr == 1.0:
                     raise ValueError("hr must be > 0 and != 1.0.")
@@ -630,7 +641,7 @@ class SampleSizeCalculator:
                 eq = r"$$E = \frac{(Z_{1-\alpha/2} + Z_{1-\beta})^2}{p(1-p)(\ln HR)^2}, \quad N = \left\lceil \frac{E}{P_{event}} \right\rceil$$"
                 used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "hr": hr, "event_rate": event_rate, "events": events, "dropout": dropout}
             elif sub_formula == "paired_crossover":
-                if "sigma_d" not in params and "sigma" not in params:
+                if params.get("sigma_d") is None and params.get("sigma") is None:
                     return SampleSizeCalculationResult(
                         study_family=canonical,
                         formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
@@ -638,11 +649,14 @@ class SampleSizeCalculator:
                         per_arm_n=None,
                         parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["sigma_d", "delta"]},
                     )
-                sigma_d = float(params.get("sigma_d", params.get("sigma")))
+                sigma_d = float(params["sigma_d"] if params.get("sigma_d") is not None else params["sigma"])
                 if sigma_d <= 0.0:
                     raise ValueError("sigma_d must be > 0.")
-                delta = float(params.get("delta", params.get("effect_size", 0.0)))
-                if delta <= 0:
+                raw_delta = next(
+                    (params[k] for k in ("delta", "effect_size") if k in params and params[k] is not None),
+                    None,
+                )
+                if raw_delta is None:
                     return SampleSizeCalculationResult(
                         study_family=canonical,
                         formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
@@ -650,6 +664,9 @@ class SampleSizeCalculator:
                         per_arm_n=None,
                         parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["delta"]},
                     )
+                delta = float(raw_delta)
+                if delta <= 0.0:
+                    raise ValueError("delta must be > 0.")
                 total_n = math.ceil((((z_a + z_b) ** 2) * (sigma_d ** 2)) / (delta ** 2))
                 if dropout > 0:
                     total_n = math.ceil(total_n / (1.0 - dropout))
@@ -657,13 +674,14 @@ class SampleSizeCalculator:
                 eq = r"$$n = \frac{(Z_{1-\alpha/2} + Z_{1-\beta})^2 \sigma_d^2}{\Delta^2}$$"
                 used = {"sub_formula": sub_formula, "alpha": alpha, "power": power, "sigma_d": sigma_d, "delta": delta, "dropout": dropout}
             else:
-                if "sigma" in params and "delta" in params:
+                if params.get("sigma") is not None and params.get("delta") is not None:
                     sigma = float(params["sigma"])
                     delta = float(params["delta"])
                     if delta <= 0.0 or sigma <= 0.0:
                         raise ValueError("sigma and delta must be > 0.")
                     n_arm = math.ceil((2.0 * ((z_a + z_b) ** 2) * (sigma ** 2)) / (delta ** 2))
-                    used = {"sub_formula": "two_means", "alpha": alpha, "power": power, "sigma": sigma, "delta": delta}
+                    used = {"sub_formula": "two_means", "alpha": alpha, "power": power, "sigma": sigma, "delta": delta, "dropout": dropout}
+                    eq = r"$$n_{arm} = \frac{2(Z_{1-\alpha/2} + Z_{1-\beta})^2 \sigma^2}{\Delta^2}, \quad N_{total} = 2 \cdot n_{arm}$$"
                 else:
                     raw_es = next(
                         (params[k] for k in ("effect_size", "effect_size_d", "d") if k in params and params[k] is not None),
@@ -674,7 +692,8 @@ class SampleSizeCalculator:
                         if effect_size <= 0.0:
                             raise ValueError("effect_size must be > 0.")
                         n_arm = math.ceil((2.0 * ((z_a + z_b) ** 2)) / (effect_size ** 2))
-                        used = {"sub_formula": "two_means", "alpha": alpha, "power": power, "effect_size": effect_size}
+                        used = {"sub_formula": "two_means", "alpha": alpha, "power": power, "effect_size": effect_size, "dropout": dropout}
+                        eq = r"$$n_{arm} = \frac{2(Z_{1-\alpha/2} + Z_{1-\beta})^2}{d^2}, \quad N_{total} = 2 \cdot n_{arm}$$"
                     else:
                         return SampleSizeCalculationResult(
                             study_family=canonical,
@@ -686,7 +705,17 @@ class SampleSizeCalculator:
                 if dropout > 0:
                     n_arm = math.ceil(n_arm / (1.0 - dropout))
                 total_n = n_arm * 2
-                eq = r"$$n_{arm} = \frac{2(Z_{1-\alpha/2} + Z_{1-\beta})^2}{d^2}, \quad N_{total} = 2 \cdot n_{arm}$$"
+
+            if sub_formula == "paired_crossover":
+                persian_just = (
+                    f"در این کارآزمایی بالینی متقاطع/جفتی با سطح معناداری {alpha} و توان آزمون {int(round(power * 100))}%، "
+                    f"حجم نمونه کل برابر با {total_n} بیمار محاسبه شد."
+                )
+            else:
+                persian_just = (
+                    f"در این کارآزمایی بالینی دو بازویی با سطح معناداری {alpha} و توان آزمون {int(round(power * 100))}%، "
+                    f"حجم نمونه {n_arm} بیمار در هر بازو و در مجموع {total_n} بیمار محاسبه شد."
+                )
 
             return SampleSizeCalculationResult(
                 study_family=canonical,
@@ -695,14 +724,11 @@ class SampleSizeCalculator:
                 per_arm_n=n_arm,
                 parameters_used=used,
                 latex_equation=eq,
-                persian_justification=(
-                    f"در این کارآزمایی بالینی دو بازویی با سطح معناداری {alpha} و توان آزمون {int(round(power * 100))}%، "
-                    f"حجم نمونه {n_arm} بیمار در هر بازو و در مجموع {total_n} بیمار محاسبه شد."
-                ),
+                persian_justification=persian_just,
             )
 
         if canonical == "in_vivo":
-            if "groups" not in params or ("n_per_group" not in params and "total_n" not in params):
+            if params.get("groups") is None or (params.get("n_per_group") is None and params.get("total_n") is None):
                 return SampleSizeCalculationResult(
                     study_family=canonical,
                     formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
@@ -711,9 +737,22 @@ class SampleSizeCalculator:
                     parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["groups", "n_per_group (or total_n)"]},
                 )
             groups = int(params["groups"])
-            block_df = int(params.get("block_df", params.get("blocks", 0)))
-            n_per_group = int(params["n_per_group"]) if "n_per_group" in params else int(params["total_n"]) // groups
-            total_n = int(params.get("total_n", groups * n_per_group))
+            if groups <= 0:
+                return SampleSizeCalculationResult(
+                    study_family=canonical,
+                    formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
+                    total_n=None,
+                    per_arm_n=None,
+                    parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["groups (> 0)"]},
+                )
+            if params.get("block_df") is not None:
+                block_df = max(0, int(params["block_df"]))
+            elif params.get("blocks") is not None:
+                block_df = max(0, int(params["blocks"]) - 1)
+            else:
+                block_df = 0
+            n_per_group = int(params["n_per_group"]) if params.get("n_per_group") is not None else int(params["total_n"]) // groups
+            total_n = int(params["total_n"]) if params.get("total_n") is not None else groups * n_per_group
             mead_res = compute_mead_error_df(total_units=total_n, num_treatments=groups, block_df=block_df)
             e_val = mead_res["error_df"]
             return SampleSizeCalculationResult(
@@ -730,7 +769,7 @@ class SampleSizeCalculator:
             )
 
         if canonical == "in_vitro":
-            if "groups" not in params or ("n_bio" not in params and "replicates" not in params):
+            if params.get("groups") is None or (params.get("n_bio") is None and params.get("replicates") is None):
                 return SampleSizeCalculationResult(
                     study_family=canonical,
                     formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
@@ -739,9 +778,9 @@ class SampleSizeCalculator:
                     parameters_used={"status": "SAMPLE_SIZE_REQUIRES_INPUT", "missing_parameters": ["groups", "n_bio"]},
                 )
             groups = int(params["groups"])
-            n_bio = int(params.get("n_bio", params.get("replicates")))
-            total_n = int(params.get("total_n", groups * n_bio))
-            block_df = int(params.get("block_df", max(0, n_bio - 1)))
+            n_bio = int(params["n_bio"] if params.get("n_bio") is not None else params["replicates"])
+            total_n = int(params["total_n"]) if params.get("total_n") is not None else groups * n_bio
+            block_df = int(params["block_df"]) if params.get("block_df") is not None else max(0, n_bio - 1)
             mead_res = compute_mead_error_df(total_units=total_n, num_treatments=groups, block_df=block_df)
             effect_size_f = params.get("effect_size_f")
             anova_res = compute_anova_power_and_n(
@@ -803,15 +842,29 @@ class SampleSizeCalculator:
             )
 
         if canonical == "usability":
-            n_formative = int(params.get("n_formative", 10))
-            n_sus = int(params.get("n_sus", 30))
+            raw_form = params.get("n_formative")
+            raw_sus = params.get("n_sus")
+            if raw_form is None or raw_sus is None:
+                return SampleSizeCalculationResult(
+                    study_family=canonical,
+                    formula_id="SAMPLE_SIZE_REQUIRES_INPUT",
+                    total_n=None,
+                    per_arm_n=None,
+                    parameters_used={
+                        "status": "SAMPLE_SIZE_REQUIRES_INPUT",
+                        "missing_parameters": [k for k, v in [("n_formative", raw_form), ("n_sus", raw_sus)] if v is None],
+                    },
+                )
+            n_formative = int(raw_form)
+            n_sus = int(raw_sus)
             total_n = n_formative + n_sus
+            l_val = float(params["L"]) if params.get("L") is not None else None
             return SampleSizeCalculationResult(
                 study_family=canonical,
                 formula_id="NIELSEN_LANDAUER_AND_SUS",
                 total_n=total_n,
                 per_arm_n=None,
-                parameters_used={"n_formative": n_formative, "n_sus": n_sus, "L": float(params.get("L", 0.31))},
+                parameters_used={"n_formative": n_formative, "n_sus": n_sus, "L": l_val},
                 latex_equation=r"$$P(n) = 1 - (1 - L)^n \ge 0.80, \quad N_{total} = n_{formative} + n_{SUS}$$",
                 persian_justification=(
                     f"بر اساس مدل کشف خطای نیلسن-لاندائور ({n_formative} ارزیاب/کاربر در فاز اکتشافی) و پرسشنامه استاندارد SUS ({n_sus} کاربر)، "
@@ -876,7 +929,7 @@ class BiostatisticalValidator:
         sec_norm = normalize_digits_to_ascii(text or "").lower()
         alpha = 0.05
         has_alpha = False
-        m_a = re.search(r'(?:آلفا|alpha|سطح\s+معناداری|خطای\s+نوع\s+اول|sig(?:nificance)?)\s*(?:برابر|[:=])?\s*([0-9\.]+)', sec_norm)
+        m_a = re.search(r'(?:آلفای?|alpha|α|سطح\s+معناداری|خطای\s+نوع\s+اول|sig(?:nificance)?)\s*(?:برابر(?:\s+با)?|[:=])?\s*([0-9\.]+)', sec_norm)
         if m_a:
             try:
                 val = float(m_a.group(1))
@@ -911,16 +964,29 @@ class BiostatisticalValidator:
 
     @classmethod
     def extract_claimed_n(cls, text: str) -> Optional[int]:
-        """Extracts explicitly claimed sample size N."""
+        """Extracts explicitly claimed total sample size N, prioritizing total/final N over per-arm N."""
         norm = normalize_digits_to_ascii(text or "")
-        matches = re.findall(
-            r'(?:حجم\s+(?:نهایی\s+|کل\s+|قطعی\s+)?نمونه|n_final\s*=|n\s*=|تعداد\s+(?:کل\s+|نهایی\s+)?نمونه‌ها?|sample\s*size)\s*(?:برابر\s+|[:=]\s*)?([0-9]+)',
+        explicit_matches = re.findall(
+            r'(?:حجم\s+(?:(?:نهایی|کل|قطعی)\s+)?نمونه(?:\s+(?:نهایی|کل|قطعی))?|'
+            r'تعداد\s+(?:(?:کل|نهایی)\s+)?نمونه‌ها?|'
+            r'(?:\bN_?\{(?:final|total)\}|\bN_?(?:final|total)\b)|\bsample\s*size\b)'
+            r'\s*\$?\s*(?:برابر(?:\s+با)?|[:=])?\s*([0-9]+)',
             norm,
             re.IGNORECASE,
         )
-        if matches:
+        if explicit_matches:
             try:
-                return int(matches[0])
+                return int(explicit_matches[-1])
+            except ValueError:
+                pass
+        fallback_matches = re.findall(
+            r'(?:\bN\b)\s*(?:=)\s*([0-9]+)(?!\s*(?:\$?\s*)?(?:(?:نفر|بیمار|حیوان|موش|نمونه|خانوار|واحد)\s+)?(?:در\s+هر|به\s+ازای\s+هر|per\s+(?:arm|group)))',
+            norm,
+            re.IGNORECASE,
+        )
+        if fallback_matches:
+            try:
+                return int(fallback_matches[-1])
             except ValueError:
                 pass
         return None
@@ -945,7 +1011,7 @@ class BiostatisticalValidator:
         if family_clean in ("", "auto"):
             family_clean = classify_study_archetype({}, {22: section22_text or ""})
         elif family_clean in ("health_systems", "epidemiological") and any(
-            k in sec_lower for k in ["مرور دامنه‌ای", "scoping review", "مرور نظام‌مند", "مرور نقادانه", "سنتز شواهد", "prisma-scr", "prisma", "jbi"]
+            k in sec_lower for k in ["مرور دامنه‌ای", "scoping review", "prisma-scr"]
         ):
             family_clean = "scoping_review"
 
@@ -982,7 +1048,25 @@ class BiostatisticalValidator:
             metrics["formula_found"] = has_cochran
 
             deff = 1.5 if ("health_system" in family_clean or has_deff) else 1.0
+            m_deff_txt = re.search(r'(?:deff|اثر\s+طرح)\s*[:=]\s*([0-9\.]+)', sec_lower)
+            if m_deff_txt:
+                try:
+                    deff = float(m_deff_txt.group(1))
+                except ValueError:
+                    pass
             calc_params.setdefault("deff", deff)
+            m_p_txt = re.search(r'(?:\bp\b|شیوع|prevalence)\s*[:=]\s*(0?\.[0-9]+)', sec_lower)
+            if m_p_txt:
+                try:
+                    calc_params.setdefault("p", float(m_p_txt.group(1)))
+                except ValueError:
+                    pass
+            m_d_txt = re.search(r'(?:\bd\b|دقت\s+برآورد|precision)\s*[:=]\s*(0?\.[0-9]+)', sec_lower)
+            if m_d_txt:
+                try:
+                    calc_params.setdefault("d", float(m_d_txt.group(1)))
+                except ValueError:
+                    pass
             calc_res = SampleSizeCalculator.compute(
                 "health_systems" if "health_system" in family_clean else "epidemiological",
                 calc_params,
@@ -993,6 +1077,8 @@ class BiostatisticalValidator:
                     issues.append("MISSING_COCHRAN_FORMULA: Base Cochran population formula not found in Section 22.")
                 elif claimed_n is None:
                     issues.append("SAMPLE_SIZE_REQUIRES_INPUT: Expected prevalence/precision or claimed N required.")
+                elif claimed_n < 30:
+                    issues.append(f"INSUFFICIENT_SAMPLE_SIZE: Claimed Cochran sample size ({claimed_n}) is below minimum epidemiological floor (30).")
                 else:
                     strengths.append(f"Cochran formula referenced with claimed sample size ({claimed_n}).")
             else:
@@ -1024,7 +1110,7 @@ class BiostatisticalValidator:
             has_trial_formula = bool(re.search(r'(chow|wang|چو|وانگ|کارآزمایی|دو\s+گروه|دو\s+بازو|consort|نسبت|میانگین|logrank|non-?inferiority)', sec_lower))
             metrics["formula_found"] = has_trial_formula
 
-            m_eff = re.search(r'(?:effect\s*size|اندازه\s*اثر|d)\s*[:=]\s*([0-9\.]+)', sec_lower)
+            m_eff = re.search(r'(?:effect\s*size|اندازه\s*اثر|\bd\b)\s*[:=]\s*([0-9\.]+)', sec_lower)
             if m_eff:
                 try:
                     calc_params.setdefault("effect_size", float(m_eff.group(1)))
@@ -1067,13 +1153,13 @@ class BiostatisticalValidator:
             or any(term in family_clean for term in ["خرگوش", "موش"])
         ):
             metrics["formula_type"] = "Festing & Mead's Resource Allocation Equation (E = N - B - T)"
-            has_mead = bool(re.search(r'(mead|مید|e\s*=\s*n|تخصیص\s+منابع|درجه\s+آزادی|festing)', sec_lower))
+            has_mead = bool(re.search(r'(mead|مید|\be\s*=\s*n|تخصیص\s+منابع|درجه\s+آزادی|festing)', sec_lower))
             metrics["formula_found"] = has_mead
 
             # Verify arithmetic chain strictly via compute_mead_error_df: E = (N - 1) - B - (T_groups - 1)
-            m_full = re.search(r'e\s*=\s*\(\s*([0-9]+)\s*-\s*1\s*\)\s*-\s*([0-9]+)\s*-\s*\(\s*([0-9]+)\s*-\s*1\s*\)\s*=\s*([0-9]+)', sec_lower)
-            m_half = re.search(r'e\s*=\s*\(\s*([0-9]+)\s*-\s*1\s*\)\s*-\s*([0-9]+)\s*-\s*([0-9]+)\s*=\s*([0-9]+)', sec_lower)
-            m_df = re.search(r'e\s*=\s*([0-9]+)\s*-\s*([0-9]+)\s*-\s*([0-9]+)\s*=\s*([0-9]+)', sec_lower)
+            m_full = re.search(r'\be\s*=\s*\(\s*([0-9]+)\s*-\s*1\s*\)\s*-\s*([0-9]+)\s*-\s*\(\s*([0-9]+)\s*-\s*1\s*\)\s*=\s*([0-9]+)', sec_lower)
+            m_half = re.search(r'\be\s*=\s*\(\s*([0-9]+)\s*-\s*1\s*\)\s*-\s*([0-9]+)\s*-\s*([0-9]+)\s*=\s*([0-9]+)', sec_lower)
+            m_df = re.search(r'\be\s*=\s*([0-9]+)\s*-\s*([0-9]+)\s*-\s*([0-9]+)\s*=\s*([0-9]+)', sec_lower)
             e_from_chain: Optional[int] = None
             if m_full:
                 n_u, b_u, t_u, e_u = int(m_full.group(1)), int(m_full.group(2)), int(m_full.group(3)), int(m_full.group(4))
@@ -1094,7 +1180,7 @@ class BiostatisticalValidator:
                 if expected_e != e_u:
                     issues.append(f"MEAD_ARITHMETIC_MISMATCH: Stated Mead equation (N_df={n_df}, B={b_u}, T_df={t_df} -> E={e_u}) does not balance with {expected_e}.")
 
-            e_match = re.search(r'e\s*=\s*([0-9]+)(?!\s*[-–])', sec_lower)
+            e_match = re.search(r'\be\s*=\s*([0-9]+)(?!\s*[-–])', sec_lower)
             if e_from_chain is not None:
                 e_val = e_from_chain
             elif e_match:
@@ -1171,7 +1257,7 @@ class BiostatisticalValidator:
             metrics["formula_type"] = "Nielsen & Landauer Usability Problem Discovery + SUS Scale"
             has_usability = bool(re.search(r'(nielsen|landauer|نلسون|نیلسن|لاندور|لاندائور|\bsus\b|کاربردپذیری|usability|1\s*-\s*\(1\s*-\s*l\))', sec_lower))
             metrics["formula_found"] = has_usability
-            metrics["calculated_benchmark_n"] = 40
+            metrics["calculated_benchmark_n"] = claimed_n if claimed_n else None
 
             m_form = re.search(r'([0-9]+)\s*(?:ارزیاب|evaluator)', sec_lower)
             m_sus = re.search(r'sus[^0-9]{0,20}([0-9]+)\s*(?:کاربر|user|بیمار|شرکت[\s\u200c]*کننده)', sec_lower)
@@ -1192,7 +1278,7 @@ class BiostatisticalValidator:
             metrics["formula_type"] = "SANRA Narrative Synthesis Framework"
             has_narrative_basis = bool(re.search(r'(sanra|مرور\s+روایتی|روایی|pubmed|scopus|جستجو|سنتز|اشباع)', sec_lower))
             metrics["formula_found"] = has_narrative_basis
-            metrics["calculated_benchmark_n"] = claimed_n if claimed_n else 30
+            metrics["calculated_benchmark_n"] = claimed_n if claimed_n else None
             if not has_narrative_basis:
                 issues.append("MISSING_NARRATIVE_SYNTHESIS_CRITERIA: Narrative review section does not document literature search or SANRA synthesis criteria.")
             else:
@@ -1203,7 +1289,7 @@ class BiostatisticalValidator:
             has_prisma_or_jbi = bool(re.search(r'(prisma|jbi|تکنیک\s+اشباع|saturation|غربالگری|غربال|پایگاه|rayyan|چک‌لیست|سنتز)', sec_lower))
             has_multi_db = bool(re.search(r'(pubmed|scopus|web\s+of\s+science|cochrane|embase|پایگاه)', sec_lower))
             metrics["formula_found"] = has_prisma_or_jbi
-            metrics["calculated_benchmark_n"] = claimed_n if claimed_n else 60
+            metrics["calculated_benchmark_n"] = claimed_n if claimed_n else None
 
             if not has_prisma_or_jbi:
                 issues.append("MISSING_REVIEW_FRAMEWORK: Protocol does not explicitly cite PRISMA-ScR / JBI evidence synthesis methodology or search saturation criteria.")

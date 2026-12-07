@@ -322,7 +322,7 @@ class DynamicProtocolDesigner:
     def get_orthogonal_triangulation_protocol(cls, framework: str = "EXPERIMENTAL_IN_VITRO") -> Dict[str, Any]:
         """Provides archetype-matched orthogonal validation or triangulation strategy."""
         arch = classify_study_archetype({"framework": framework})
-        if arch in ("scoping_review", "usability", "health_systems", "epidemiological", "clinical_rct", "diagnostic"):
+        if arch in ("narrative_review", "scoping_review", "usability", "health_systems", "epidemiological", "clinical_rct", "diagnostic"):
             return {
                 "required_controls": ["Dual independent validation", "Confounder / bias sensitivity verification"],
                 "orthogonal_assays": ["Cross-method sensitivity / inter-rater concordance verification"],
@@ -357,9 +357,12 @@ class DynamicProtocolDesigner:
         return header + "\n".join(rows)
 
     @classmethod
-    def generate_timeline(cls, framework: str) -> List[Dict[str, Any]]:
+    def generate_timeline(cls, framework: Any) -> List[Dict[str, Any]]:
         """Returns phased Gantt timeline appropriate for the normalized study framework."""
-        fw_key = str(framework or "EXPERIMENTAL_IN_VITRO").strip().upper()
+        if isinstance(framework, dict):
+            fw_key = str(framework.get("framework") or "EXPERIMENTAL_IN_VITRO").strip().upper()
+        else:
+            fw_key = str(framework or "EXPERIMENTAL_IN_VITRO").strip().upper()
         alias_map = {
             "IN_VIVO": "EXPERIMENTAL_ANIMAL",
             "IN_VITRO": "EXPERIMENTAL_IN_VITRO",
@@ -396,16 +399,18 @@ class DynamicProtocolDesigner:
     @classmethod
     def render_timeline_markdown(cls, timeline: List[Dict[str, Any]], total_months: int = 12) -> str:
         """Renders standard Markdown Gantt chart table."""
-        m_headers = " | ".join(str(m) for m in range(1, total_months + 1))
-        sep_cols = " | ".join([":---:"] * total_months)
+        max_end = max([int(item.get("end_month", total_months) or total_months) for item in (timeline or [])] or [total_months])
+        eff_months = max(int(total_months), max_end)
+        m_headers = " | ".join(str(m) for m in range(1, eff_months + 1))
+        sep_cols = " | ".join([":---:"] * eff_months)
         header = f"| فاز اجرایی و شرح فعالیت‌ها | {m_headers} |\n| :--- | {sep_cols} |\n"
         rows = []
         for item in timeline:
             title = item.get("phase_title", "")
             start_m = item.get("start_month", 1)
-            end_m = item.get("end_month", total_months)
+            end_m = item.get("end_month", eff_months)
             cells = []
-            for m in range(1, total_months + 1):
+            for m in range(1, eff_months + 1):
                 if start_m <= m <= end_m:
                     cells.append("■")
                 else:
@@ -421,7 +426,22 @@ class DynamicProtocolDesigner:
         interventions = model_dict.get("interventions_or_exposures", [])
         is_multi_agent = len(interventions) > 1
 
-        if arch == "scoping_review" or "SCOPING" in framework:
+        if arch == "narrative_review" or "NARRATIVE" in framework:
+            tests = [
+                "سنتز روایی ساختاریافته شواهد کلیدی بر پایه ۶ معیار رسمی SANRA 2019",
+                "مقایسه تطبیقی یافته‌های هم‌سو و متناقض و تبیین شکاف‌های مفهومی",
+                "ارزیابی شفاف سوگیری انتخاب منابع و محدودیت‌های تفسیری ادبیات موضوع",
+            ]
+            return {
+                "primary_analysis": tests[0],
+                "post_hoc_analysis": "Thematic & Conceptual Gap Reconciliation",
+                "distribution_test": "Structured Narrative Synthesis (SANRA 2019; inferential normality not applicable)",
+                "alpha_threshold": None,
+                "statistical_software": "Zotero / EndNote / Structured Evidence Matrix",
+                "complete_testing_strategy": tests,
+            }
+
+        elif arch == "scoping_review" or "SCOPING" in framework:
             tests = [
                 "ترسیم نمودار جریان استاندارد انتخاب مطالعات PRISMA-ScR و گزارش نرخ غربالگری",
                 "محاسبه ضریب توافق بین داوران با کاپای کوهن (Cohen's Kappa >= 0.80) و ICC",
@@ -536,11 +556,29 @@ class DynamicProtocolDesigner:
     def calculate_sample_size_plan(cls, framework_or_model: Any, stat_inputs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Calculates study-design-aware sample size requirements with explicit parameter provenance audit (Phases 14 & 17)."""
         if isinstance(framework_or_model, dict):
-            framework = framework_or_model.get("framework", "EXPERIMENTAL_IN_VITRO")
+            raw_fw = framework_or_model.get("framework", "EXPERIMENTAL_IN_VITRO")
             stat_inputs = framework_or_model.get("statistical_parameters", {})
+            arch = classify_study_archetype(framework_or_model)
         else:
-            framework = framework_or_model or "EXPERIMENTAL_IN_VITRO"
+            raw_fw = framework_or_model or "EXPERIMENTAL_IN_VITRO"
             stat_inputs = stat_inputs or {}
+            arch = classify_study_archetype({"framework": str(raw_fw)})
+
+        _arch_to_fw = {
+            "narrative_review": "NARRATIVE_REVIEW",
+            "scoping_review": "SCOPING_REVIEW",
+            "usability": "USABILITY_AND_DIGITAL_HEALTH",
+            "health_systems": "HEALTH_SYSTEMS_AND_HEALTH_POLICY",
+            "epidemiological": "EPIDEMIOLOGICAL_OBSERVATIONAL",
+            "diagnostic": "DIAGNOSTIC",
+            "clinical_rct": "CLINICAL_TRIAL",
+            "in_vivo": "EXPERIMENTAL_ANIMAL",
+            "in_vitro": "EXPERIMENTAL_IN_VITRO",
+        }
+        if str(raw_fw).strip().upper() in {"PICO", "PECO", "PROGNOSTIC"}:
+            framework = str(raw_fw).strip().upper()
+        else:
+            framework = _arch_to_fw.get(arch, str(raw_fw).strip().upper())
 
         def build_param_entry(name: str, val: Any, unit: str, default_val: Any = None, default_source: str = "ASSUMED_DEFAULT", assumption_note: str = ""):
             if val is not None:
@@ -623,25 +661,20 @@ class DynamicProtocolDesigner:
                 "pilot_required": False
             }
         elif framework == "EXPERIMENTAL_ANIMAL":
-            param_audit["animals_per_group"] = {
-                "parameter": "animals_per_group",
-                "value": 6,
-                "unit": "animals",
-                "provenance_state": "literature-derived",
-                "source": "ARRIVE_GUIDELINES_MEADS_RESOURCE",
-                "source_location": {"standard": "ARRIVE 2.0"},
-                "assumption": False,
-                "justification": "Mead's resource equation (10 <= E <= 20) with n=6 animals per group across 4 arms.",
-                "confidence": "HIGH"
-            }
+            animals_per_group = stat_inputs.get("animals_per_group") or stat_inputs.get("n_per_arm")
+            param_audit["animals_per_group"] = build_param_entry(
+                "animals_per_group",
+                animals_per_group,
+                "animals",
+            )
             return {
                 "design_type": "IN_VIVO_ANIMAL",
-                "animals_per_group": 6,
-                "formula_or_standard": "Mead's Resource Equation (E = N - B - T, where 10 <= E <= 20) and Charlebois Power Calculation",
+                "animals_per_group": animals_per_group,
+                "formula_or_standard": "Mead's Resource Equation (E = N - T, where 10 <= E <= 20) and Charlebois Power Calculation",
                 "alpha": 0.05,
                 "power": 0.80,
                 "parameter_audit": param_audit,
-                "pilot_required": False
+                "pilot_required": animals_per_group is None
             }
         elif framework in ["NARRATIVE_REVIEW"]:
             return {
@@ -664,23 +697,30 @@ class DynamicProtocolDesigner:
                 "pilot_required": False
             }
         elif framework in ["USABILITY", "USABILITY_AND_DIGITAL_HEALTH"]:
+            n_eval = stat_inputs.get("evaluators") or stat_inputs.get("recommended_evaluators")
+            n_sus = stat_inputs.get("sus_users") or stat_inputs.get("recommended_sus_users")
             return {
                 "design_type": "USABILITY_AND_DIGITAL_HEALTH",
-                "status": "SAMPLE_SIZE_COMPUTED",
-                "formula_or_standard": "Nielsen-Landauer Defect Discovery Model P(n) = 1 - (1 - L)^n (L=0.31) + SUS >= 30 users",
-                "recommended_evaluators": 10,
-                "recommended_sus_users": 30,
+                "status": "SAMPLE_SIZE_COMPUTED" if (n_eval or n_sus) else "SAMPLE_SIZE_REQUIRES_INPUT",
+                "formula_or_standard": "Nielsen-Landauer Defect Discovery Model P(n) = 1 - (1 - L)^n (L=0.31) + SUS",
+                "recommended_evaluators": n_eval,
+                "recommended_sus_users": n_sus,
                 "parameter_audit": param_audit,
-                "pilot_required": False
+                "pilot_required": not bool(n_eval or n_sus)
             }
         elif framework in ["HEALTH_SYSTEMS_AND_HEALTH_POLICY", "EPIDEMIOLOGICAL_OBSERVATIONAL"]:
+            has_cochran_inputs = (
+                stat_inputs.get("p") is not None
+                or stat_inputs.get("prevalence") is not None
+                or stat_inputs.get("total_n") is not None
+            )
             return {
                 "design_type": framework,
-                "status": "SAMPLE_SIZE_COMPUTED",
+                "status": "SAMPLE_SIZE_COMPUTED" if has_cochran_inputs else "SAMPLE_SIZE_REQUIRES_INPUT",
                 "formula_or_standard": "Cochran Complex Survey Formula adjusted for Cluster Design Effect (DEFF >= 1.5) and 10% Non-Response",
                 "alpha": 0.05,
                 "parameter_audit": param_audit,
-                "pilot_required": False
+                "pilot_required": not has_cochran_inputs
             }
         elif framework == "CLINICAL_TRIAL":
             eff = stat_inputs.get("effect_size") or stat_inputs.get("d")
@@ -772,7 +812,13 @@ class DynamicProtocolDesigner:
         arch = classify_study_archetype(model_dict)
         cond_fa = model_dict.get("target_condition", {}).get("name_fa", "موضوع پژوهش")
 
-        if arch == "scoping_review" or "SCOPING" in framework:
+        if arch == "narrative_review" or "NARRATIVE" in framework:
+            return (
+                "طرح حاضر یک مطالعه ثانویه مرور روایتی بر پایه معیارهای SANRA 2019 است و فاقد مداخله مستقیم بر انسان یا حیوان می‌باشد. "
+                "کلیه اصول امانت علمی، استناد دقیق به منابع اصیل و افشای تعارض منافع به‌طور کامل رعایت می‌گردد (NOT_APPLICABLE_WITH_JUSTIFICATION)."
+            )
+
+        elif arch == "scoping_review" or "SCOPING" in framework:
             return (
                 "طرح حاضر یک مطالعه ثانویه مرور دامنه‌ای و سنتز شواهد منتشرشده است و فاقد مداخله مستقیم بر انسان یا حیوان می‌باشد. "
                 "کلیه اصول امانت علمی، شفافیت جستجو مطابق راهنمای PRISMA-ScR، ثبت پیشینی پروتکل در OSF و افشای تعارض منافع به‌طور کامل رعایت می‌گردد."

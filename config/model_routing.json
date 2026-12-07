@@ -4,7 +4,8 @@
       "relevance_screening",
       "rcs_scoring",
       "evidence_card_extraction",
-      "json_normalization"
+      "json_normalization",
+      "claim_evidence_entailment_auditor"
     ],
     "recommended_class": "flash / haiku / mini"
   },
@@ -13,8 +14,7 @@
       "stage1_synthesis_spec",
       "final_persian_drafting",
       "section_surgical_patching",
-      "scientific_methodology_critic",
-      "claim_evidence_entailment_auditor"
+      "scientific_methodology_critic"
     ],
     "recommended_class": "pro / opus / sonnet"
   }

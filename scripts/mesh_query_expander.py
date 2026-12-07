@@ -5,7 +5,7 @@ mesh_query_expander.py - Advanced Multi-Domain MeSH Thesaurus & Precision Boolea
 Proposal-Nevisi Engine v14.0 (Comprehensive Multi-Domain Medical Core)
 
 Provides:
-1. Multi-Domain MeSH Thesaurus Mapping (130+ Standard Descriptors across 10 Clinical Disciplines):
+1. Multi-Domain MeSH Thesaurus Mapping (123 Standard Descriptors across 8 Categories):
    - Oncology & Hematology
    - Cardiovascular Medicine
    - Nephrology & Urology
@@ -328,6 +328,11 @@ MESH_THESAURUS: Dict[str, Dict[str, Any]] = {
     "diabetes_type1": {
         "mesh": "Diabetes Mellitus, Type 1",
         "synonyms": ["type 1 diabetes", "T1DM", "insulin-dependent diabetes"],
+        "category": "disease"
+    },
+    "gestational_diabetes": {
+        "mesh": "Diabetes, Gestational",
+        "synonyms": ["gestational diabetes", "GDM", "pregnancy-induced diabetes"],
         "category": "disease"
     },
     "metabolic_syndrome": {
@@ -792,8 +797,10 @@ PERSIAN_TO_CONCEPT_MAP: List[Tuple[str, str]] = [
     (r'نوروپاتی', "neuropathy"),
 
     # Endocrinology & Metabolism
-    (r'دیابت\s*نوع\s*۱', "diabetes_type1"),
-    (r'دیابت\s*نوع\s*۲|دیابت', "diabetes"),
+    (r'دیابت\s*بارداری', "gestational_diabetes"),
+    (r'دیابت\s*نوع\s*[۱1]', "diabetes_type1"),
+    (r'دیابت\s*نوع\s*[۲2]', "diabetes"),
+    (r'دیابت', "diabetes_mellitus"),
     (r'سندرم\s*متابولیک', "metabolic_syndrome"),
     (r'چاقی|اضافه\s*وزن', "obesity"),
     (r'تیروئید|کم‌کاری\s*تیروئید|پرکاری\s*تیروئید', "thyroid_disease"),
@@ -806,7 +813,6 @@ PERSIAN_TO_CONCEPT_MAP: List[Tuple[str, str]] = [
     (r'بیماری\s*التهابی\s*روده|کولیت|کرون|\bibd\b', "inflammatory_bowel_disease"),
     (r'زخم\s*معده|زخم\s*پپتیک', "peptic_ulcer"),
     (r'رفلاکس|ریفلاکس|سوزش\s*سر\s*دل', "gerd"),
-    (r'پانکراتیت', "pancreatitis"),
     (r'روده\s*تحریک‌پذیر|\bibs\b', "ibs"),
 
     # Immunology & Rheumatology
@@ -914,13 +920,22 @@ class MeSHQueryExpander:
         matched = []
         seen_meshes = set()
 
-        # 1. Match Persian regex patterns
-        for pat, concept_key in PERSIAN_TO_CONCEPT_MAP:
-            if re.search(pat, text, re.IGNORECASE):
-                record = MESH_THESAURUS.get(concept_key)
-                if record and record["mesh"] not in seen_meshes:
-                    seen_meshes.add(record["mesh"])
-                    matched.append(record)
+        # 1. Match Persian regex patterns (longest matched span first, then original map order)
+        persian_candidates: List[Tuple[int, int, int, str]] = []
+        for idx_p, (pat, concept_key) in enumerate(PERSIAN_TO_CONCEPT_MAP):
+            for m in re.finditer(pat, text, re.IGNORECASE):
+                persian_candidates.append((m.start(), m.end(), idx_p, concept_key))
+        persian_candidates.sort(key=lambda item: (-(item[1] - item[0]), item[2]))
+
+        persian_occupied: List[Tuple[int, int]] = []
+        for s_idx, e_idx, _, concept_key in persian_candidates:
+            if any(not (e_idx <= os_i or s_idx >= oe_i) for os_i, oe_i in persian_occupied):
+                continue
+            persian_occupied.append((s_idx, e_idx))
+            record = MESH_THESAURUS.get(concept_key)
+            if record and record["mesh"] not in seen_meshes:
+                seen_meshes.add(record["mesh"])
+                matched.append(record)
 
         # 2. Match English phrases and words against Thesaurus (longest-phrase-first)
         text_lower = text.lower()
@@ -964,6 +979,7 @@ class MeSHQueryExpander:
         "comparison", "compare", "comparing", "role", "impact", "based",
         "using", "use", "determining", "determination", "investigation",
         "cross", "sectional", "case", "control", "random", "randomized",
+        "patients", "patient", "human", "humans", "clinical", "treatment", "therapy", "versus", "novel",
         " بررسي".strip(), "بررسی", "ارزیابی", "مرور", "دامنه‌ای", "دامنه", "حیطه‌ای",
         "کاربردپذیری", "مقایسه", "تعیین", "مطالعه", "سنجش", "تاثیر", "اثر",
         "روش", "طرح", "پژوهش",
@@ -1108,6 +1124,61 @@ class MeSHQueryExpander:
 
         return " AND ".join(blocks[:3])
 
+    _PERSIAN_STOPWORDS = {
+        "بررسی", "تاثیر", "تأثیر", "اثر", "اثرات", "مطالعه", "مقایسه", "ارزیابی",
+        "در", "روی", "بر", "از", "با", "به", "برای", "بین", "یا", "و", "که", "این",
+        "بیماران", "بیمار", "بیماری", "مبتلا", "زنان", "مردان", "کودکان", "سالمندان",
+        "میزان", "سطح", "نقش", "ارتباط", "عوامل", "خطر", "درمان", "تشخیص", "پایش",
+        "کارآزمایی", "بالینی", "مقطعی", "کوهورت", "مرور", "دامنه‌ای", "طراحی",
+    }
+
+    @classmethod
+    def build_query_bundle(
+        cls,
+        text_or_topic: str,
+        custom_agents: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Stateless query builder returning queries, warnings, and unmapped_persian_tokens."""
+        warnings: List[str] = []
+        saved_warnings = list(cls.last_query_warnings)
+        try:
+            try:
+                tier1 = cls.build_tier1_precision_mesh_query(
+                    text_or_topic, custom_agents=custom_agents
+                )
+                warnings.extend(cls.last_query_warnings)
+            except UnmappedTopicKeywordsError:
+                tier1 = ""
+                warnings.append("UNMAPPED_TOPIC_KEYWORDS_TIER1")
+            try:
+                tier2 = cls.build_tier2_fallback_query(text_or_topic, custom_agents=custom_agents)
+                warnings.extend(cls.last_query_warnings)
+            except UnmappedTopicKeywordsError:
+                tier2 = ""
+                warnings.append("UNMAPPED_TOPIC_KEYWORDS_TIER2")
+        finally:
+            cls.last_query_warnings = saved_warnings
+
+        # Detect unmapped Persian concept tokens when no English custom_agents were supplied
+        stripped_text = str(text_or_topic or "")
+        for pat, _ in PERSIAN_TO_CONCEPT_MAP:
+            stripped_text = re.sub(pat, " ", stripped_text, flags=re.IGNORECASE)
+        persian_tokens = re.findall(r"[\u0600-\u06FF\u200c]{3,}", stripped_text)
+        unmapped = [
+            tok for tok in persian_tokens
+            if tok.strip("\u200c") not in cls._PERSIAN_STOPWORDS
+        ]
+        if unmapped and not custom_agents:
+            warnings.append("UNMAPPED_PERSIAN_CONCEPTS_REQUIRE_ENGLISH_KEYWORDS")
+
+        dedup_warnings = list(dict.fromkeys(warnings))
+        return {
+            "tier1_query": tier1,
+            "tier2_query": tier2,
+            "warnings": dedup_warnings,
+            "unmapped_persian_tokens": list(dict.fromkeys(unmapped)),
+        }
+
     @classmethod
     def build_tier2_fallback_query(
         cls,
@@ -1197,7 +1268,10 @@ class MeSHQueryExpander:
                 if len(ordered_kws) >= 3:
                     break
 
-        unique_kws = list(dict.fromkeys(ordered_kws))[:3]
+        dedup_ordered = list(dict.fromkeys(ordered_kws))
+        if len(dedup_ordered) > 3:
+            cls.last_query_warnings.append(f"DROPPED_QUERY_TERMS: {', '.join(dedup_ordered[3:])}")
+        unique_kws = dedup_ordered[:3]
         if len(unique_kws) >= 2:
             return " AND ".join(f'"{k}"' for k in unique_kws)
         elif unique_kws:
@@ -1286,7 +1360,8 @@ class MeSHQueryExpander:
         block_terms_list: List[List[str]] = []
         for blk in blocks:
             cleaned = re.sub(r'\[[^\]]+\]', '', blk)
-            cleaned = re.sub(r'\b(?:AND|OR|NOT)\b', '|', cleaned, flags=re.IGNORECASE)
+            cleaned = re.sub(r'\bNOT\s+(?:\([^)]*\)|"[^"]*"|\S+)', '', cleaned, flags=re.IGNORECASE)
+            cleaned = re.sub(r'\b(?:AND|OR)\b', '|', cleaned, flags=re.IGNORECASE)
             terms = [t.strip(' "\'()') for t in cleaned.split('|') if t.strip(' "\'()')]
             block_terms_list.append(terms)
 
@@ -1304,7 +1379,14 @@ class MeSHQueryExpander:
 
             missing_blocks: List[int] = []
             for idx, terms in enumerate(block_terms_list):
-                if terms and not any(t.lower() in searchable for t in terms):
+                if terms and not any(
+                    (
+                        re.search(rf'(?<![a-z0-9]){re.escape(t.lower())}(?![a-z0-9])', searchable)
+                        if t.isascii()
+                        else t.lower() in searchable
+                    )
+                    for t in terms
+                ):
                     missing_blocks.append(idx + 1)
 
             if missing_blocks:
@@ -1435,14 +1517,23 @@ class MeSHQueryExpander:
         search query so newly added variable axes are reflected in search blocks.
         """
         query_low = (sec13_query or "").lower()
+        _unit_and_stat_stopwords = {
+            "mg", "ml", "ug", "um", "mm", "nm", "dl", "mmol", "sd", "iqr", "sem",
+            "spss", "stata", "prism", "ecrf", "his", "bmi", "age", "sex",
+        }
         row_tokens: List[str] = []
         for line in (sec11_text or "").splitlines():
             ln = line.strip()
             if not ln.startswith("|") or set(ln.replace("|", "").replace("-", "").replace(":", "").strip()) == set():
                 continue
+            if "نام متغیر" in ln and "نقش متغیر" in ln:
+                continue
             for tok in re.findall(r'\b[A-Za-z][A-Za-z0-9_\-\*]{2,}\b', ln):
-                if cls._is_valid_query_token(tok) and tok.lower() not in row_tokens:
-                    row_tokens.append(tok.lower())
+                tl = tok.lower()
+                if tl in _unit_and_stat_stopwords:
+                    continue
+                if cls._is_valid_query_token(tok) and tl not in row_tokens:
+                    row_tokens.append(tl)
 
         uncovered = [t for t in row_tokens if t.rstrip("*") not in query_low]
         return {

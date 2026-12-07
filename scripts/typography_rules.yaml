@@ -29,23 +29,23 @@ digit_rules:
   description: "تبدیل اعداد انگلیسی به فارسی در متن با محافظت از فرمول‌ها و شناسه‌ها"
 
 medical_terms:
-  - pattern: '\bآپوپتوز\b'
+  - pattern: '\bآپوپتوز\b(?!\s*\()'
     replacement: 'آپوپتوز (Apoptosis)'
     apply_once: true
     description: "درج معادل لاتین آپوپتوز در اولین ذکر"
-  - pattern: '\bانکولیتیک\b'
+  - pattern: '\bانکولیتیک\b(?!\s*\()'
     replacement: 'انکولیتیک (Oncolytic)'
     apply_once: true
     description: "درج معادل لاتین انکولیتیک در اولین ذکر"
-  - pattern: '\bسیتوتوکسیسیته\b'
+  - pattern: '\bسیتوتوکسیسیته\b(?!\s*\()'
     replacement: 'سیتوتوکسیسیته (Cytotoxicity)'
     apply_once: true
     description: "درج معادل لاتین سیتوتوکسیسیته در اولین ذکر"
-  - pattern: '\bهم‌افزایی\b'
+  - pattern: '\bهم‌افزایی\b(?!\s*\()'
     replacement: 'هم‌افزایی (Synergism)'
     apply_once: true
     description: "درج معادل لاتین هم‌افزایی در اولین ذکر"
-  - pattern: '\bآنتاگونیسم\b'
+  - pattern: '\bآنتاگونیسم\b(?!\s*\()'
     replacement: 'آنتاگونیسم (Antagonism)'
     apply_once: true
     description: "درج معادل لاتین آنتاگونیسم در اولین ذکر"

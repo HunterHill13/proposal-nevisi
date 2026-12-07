@@ -159,7 +159,7 @@ class EpistemicRigorAuditor:
         inv_family = str(data.get("methodological_invariants", {}).get("study_family", "")).lower()
         is_exploratory_review_or_ux = any(
             k in f"{combined} {hyp_rationale} {inv_family}"
-            for k in ("scoping", "prisma", "jbi", "pcc", "usability", "nielsen", "مرور دامنه‌ای", "سنتز شواهد", "کاربردپذیری", "نگاشت شواهد")
+            for k in ("scoping", "narrative", "sanra", "prisma", "jbi", "pcc", "usability", "nielsen", "مرور دامنه‌ای", "مرور روایتی", "مرور روایی", "سنتز شواهد", "کاربردپذیری", "نگاشت شواهد")
         )
         has_quant_or_dir = any(w in combined for w in ["معنی‌دار", "افزایش", "کاهش", "تفاوت", "برابر", "significant", "difference", "effect", "increase", "decrease", "تعیین", "شناسایی", "شکاف", "کاربردپذیری", "sus", "kappa"])
         if not has_quant_or_dir and not is_exploratory_review_or_ux:

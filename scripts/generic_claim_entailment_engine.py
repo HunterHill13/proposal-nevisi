@@ -110,8 +110,15 @@ class GenericClaimEntailmentEngine:
                     citation_indices.add(int(p))
 
         # 2. Author-year citations: (Author et al., 2024) or Author et al. (2024)
+        _NON_AUTHOR_WORDS = {
+            "in", "since", "between", "during", "from", "until", "through", "before", "after",
+            "table", "figure", "fig", "year", "years", "version", "phase", "step", "section",
+        }
         author_matches = re.findall(r'(?:([A-Z][a-z]+(?:\s+et\s+al\.?)?)[,\s]+\(?(\d{4})\)?)', text)
         for auth, yr in author_matches:
+            first_word = auth.strip().split()[0].lower()
+            if first_word in _NON_AUTHOR_WORDS:
+                continue
             author_citations.append({"author": auth.strip(), "year": int(yr)})
 
         sorted_indices = sorted(list(citation_indices))
@@ -132,6 +139,8 @@ class GenericClaimEntailmentEngine:
     ) -> Dict[str, Any]:
         """Audits numerical traceability from claim back to source record with formula and unit verification (Phase 12)."""
         orig_val = source_record.get("original_value")
+        if orig_val is None:
+            orig_val = source_record.get("reported_value")
         unit_source = str(source_record.get("unit", "")).strip().lower()
         unit_claim = str(source_record.get("claim_unit", unit_source)).strip().lower()
         formula = source_record.get("transformation_formula")
@@ -169,7 +178,8 @@ class GenericClaimEntailmentEngine:
 
             if calc_val is not None:
                 calc_rounded = round(calc_val, rounding)
-                if abs(claim_val - calc_rounded) > tolerance and abs(claim_val - calc_val) > tolerance:
+                rel_tol = min(tolerance, max(1e-9, 0.02 * abs(calc_val))) if abs(calc_val) < 1.0 else tolerance
+                if abs(claim_val - calc_rounded) > rel_tol and abs(claim_val - calc_val) > rel_tol:
                     issues.append("WRONG_CONVERSION_OR_ROUNDING")
 
         is_valid = len(issues) == 0
@@ -194,9 +204,10 @@ class GenericClaimEntailmentEngine:
             or "OBSERVATIONAL" in source_study_design
             or "COHORT" in source_study_design
         )
+        persian_causal = [r'موجب\s+ایجاد', r'علت\s+مستقیم', r'به[\s\u200c]+طور\s+قطع\s+باعث', r'ثابت\s+می[\s\u200c]*کند\s+که\s+عامل']
         flagged_words = []
         if is_observational:
-            for pattern in CAUSAL_VERBS:
+            for pattern in CAUSAL_VERBS + persian_causal:
                 if re.search(pattern, text_lower):
                     flagged_words.append(pattern.replace(r'\b', ''))
         

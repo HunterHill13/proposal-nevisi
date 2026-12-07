@@ -279,6 +279,15 @@ class TestV114AdversarialImmunization(unittest.TestCase):
                     "journal": "Pharmacological Reviews",
                     "evidence_role": "METHODOLOGICAL_SYNERGY",
                     "final_inclusion_reason": "METHODOLOGICAL_FOUNDATION"
+                },
+                {
+                    "citation_number": 3,
+                    "pmid": "38572751",
+                    "title": "Global cancer statistics 2022: GLOBOCAN estimates",
+                    "authors": ["Bray F"],
+                    "year": 2024,
+                    "journal": "CA Cancer J Clin",
+                    "verified": True
                 }
             ]
         }
@@ -327,10 +336,10 @@ class TestV114AdversarialImmunization(unittest.TestCase):
         linter = PersianMedicalTypographyLinter()
         md_linted = linter.format_text("آپوپتوز (Apoptosis) در سلول بررسی شد.\n" + md)
 
-        # 1. No raw Boolean query syntax in Section 2
+        # 1. No raw Boolean query syntax or fabricated 0 hits in Section 2
         self.assertNotIn("[Mesh]", md_linted)
         self.assertNotIn("[Title/Abstract]", md_linted)
-        self.assertIn("صفر یافته (0 hits)", md_linted)
+        self.assertNotIn("0 hits", md_linted)
 
         # 2. No English gap enum or English gap sentences in Section 2
         self.assertNotIn("MODEL_GAP", md_linted)
@@ -384,6 +393,15 @@ class TestV114AdversarialImmunization(unittest.TestCase):
                     "abstract": "Median-effect equation and combination index CI method.",
                     "verified": True,
                     "is_full_text": True
+                },
+                {
+                    "pmid": "38572751",
+                    "doi": "10.3322/caac.21834",
+                    "title": "Global cancer statistics 2022: GLOBOCAN estimates",
+                    "authors": ["Bray F"],
+                    "year": 2024,
+                    "journal": "CA Cancer J Clin",
+                    "verified": True
                 }
             ],
             "research_problem_model": problem_model

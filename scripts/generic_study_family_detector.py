@@ -50,38 +50,48 @@ class StudyFamilyDetector:
         study_assignments: Dict[str, str] = {}
         double_counting_warnings: List[str] = []
 
-        # Pass 1: Extract registries and cohorts
-        for study in studies:
-            sid = study.get("study_id", study.get("doi", "unknown"))
+        # Pass 1: Union-Find clustering across registries and cohorts
+        n_st = len(studies)
+        parent = list(range(n_st))
+
+        def _find(x: int) -> int:
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def _union(a: int, b: int) -> None:
+            ra, rb = _find(a), _find(b)
+            if ra != rb:
+                parent[rb] = ra
+
+        trial_first: Dict[str, int] = {}
+        cohort_first: Dict[str, int] = {}
+        sids: List[str] = []
+
+        for idx, study in enumerate(studies):
+            sid = str(study.get("study_id") or study.get("doi") or f"ROW_{idx}")
+            sids.append(sid)
             text_corpus = f"{study.get('title', '')} {study.get('abstract', '')}"
-            
-            trials = cls.extract_trial_registrations(text_corpus)
-            cohorts = cls.extract_cohort_names(text_corpus)
-            
-            assigned_family = None
-            for t in trials:
-                if t in trial_map:
-                    assigned_family = trial_map[t]
-                    break
-            if not assigned_family:
-                for c in cohorts:
-                    if c in cohort_map:
-                        assigned_family = cohort_map[c]
-                        break
+            for t in cls.extract_trial_registrations(text_corpus):
+                if t in trial_first:
+                    _union(idx, trial_first[t])
+                else:
+                    trial_first[t] = idx
+            for c in cls.extract_cohort_names(text_corpus):
+                if c in cohort_first:
+                    _union(idx, cohort_first[c])
+                else:
+                    cohort_first[c] = idx
 
-            if not assigned_family:
-                assigned_family = f"FAM_{sid}"
-
-            # Register
-            for t in trials:
-                trial_map[t] = assigned_family
-            for c in cohorts:
-                cohort_map[c] = assigned_family
-
-            study_assignments[sid] = assigned_family
-            if assigned_family not in families:
-                families[assigned_family] = []
-            families[assigned_family].append(sid)
+        root_to_fam: Dict[int, str] = {}
+        for idx in range(n_st):
+            r = _find(idx)
+            if r not in root_to_fam:
+                root_to_fam[r] = f"FAM_{sids[r]}"
+            fam_id = root_to_fam[r]
+            study_assignments[sids[idx]] = fam_id
+            families.setdefault(fam_id, []).append(sids[idx])
 
         # Pass 2: Detect multi-member families and flag potential double counting
         for fam_id, member_ids in families.items():

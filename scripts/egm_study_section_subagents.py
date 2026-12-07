@@ -324,7 +324,7 @@ class EGMStudySectionCoordinator:
 
         # Audit Vector 1: Sample Size Formula & Parameters (Sec 22)
         has_formula = bool(re.search(
-            r'(فرمول|cochran|کوکران|مید|mead|g\*power|حجم\s+نمونه\s*=|n\s*=|حجم\s+نمونه\s+برابر|توان\s+آزمون|سطح\s+اطمینان|\bprisma(?:-scr)?\b|\bjbi\b|\bbuderer\b|\bnielsen\b|\bsus\b|اشباع|چارتینگ|1\s*-\s*\(1\s*-\s*l\))',
+            r'(فرمول|cochran|کوکران|مید|mead|g\*power|حجم\s+نمونه\s*=|n\s*=|حجم\s+نمونه\s+برابر|توان\s+آزمون|سطح\s+اطمینان|\bprisma(?:-scr)?\b|\bjbi\b|\bsanra\b|مرور\s+روای|\bbuderer\b|\bnielsen\b|\bsus\b|اشباع|چارتینگ|1\s*-\s*\(1\s*-\s*l\))',
             sec22.lower()
         ))
         if has_formula:
@@ -365,7 +365,7 @@ class EGMStudySectionCoordinator:
                 and bio_res.get("formula_found")
                 and not any(i.startswith("MISSING_COCHRAN") for i in raw_issues)
             )
-            if bio_res.get("coherence_status") == "UNVERIFIED" or (hard_issues and not is_cochran_ci_survey) or hard_issues:
+            if bio_res.get("coherence_status") == "UNVERIFIED" or (hard_issues and not is_cochran_ci_survey):
                 # Filter redundant message when MISSING_SAMPLE_SIZE_FORMULA was already added
                 if has_formula or bio_res.get("coherence_status") == "UNVERIFIED":
                     findings.append(GoldfishFinding(
@@ -401,6 +401,8 @@ class EGMStudySectionCoordinator:
             has_controls = any(k in combined for k in ["دو داور", "داور سوم", "چارتینگ", "pcc", "prisma", "jbi", "معیار ورود"])
         elif not has_controls and study_family == "usability":
             has_controls = any(k in combined for k in ["نیلسن", "تفکر با صدای بلند", "سناریو", "تکلیف"]) or bool(re.search(r'\b(?:nielsen|sus)\b', combined))
+        elif not has_controls and study_family == "narrative_review":
+            has_controls = any(k in combined for k in ["sanra", "سوگیری انتخاب", "معیار ورود", "نقد منابع", "محدودیت"])
 
         if has_controls:
             strengths.append("سازوکارهای کنترل سوگیری، گروه‌های شاهد یا تضمین کیفیت روش‌شناختی متناسب با کهن‌الگو لحاظ شده است.")
@@ -686,7 +688,12 @@ class EGMStudySectionCoordinator:
             'جامع و مانع', 'در دنیای امروز', 'پرواضح است'
         ]
         found_cliches = [c for c in banned_fa_cliches if c in full_text]
-        em_dash_count = full_text.count('—') + full_text.count('–')
+        prose_for_dash = re.sub(
+            r'(?:\d|[۰-۹])+\s*[–—]\s*(?:\d|[۰-۹])+',
+            '',
+            '\n'.join(v for k, v in sections.items() if k != 28),
+        )
+        em_dash_count = prose_for_dash.count('—') + prose_for_dash.count('–')
 
         if not found_cliches and em_dash_count == 0:
             strengths.append('متن کاملاً عاری از تکیه‌کلام‌های کلیشه‌ای ماشینی و خط فاصله‌های کشیده است.')
@@ -790,7 +797,7 @@ class EGMStudySectionCoordinator:
                 ))
 
         # Audit Vector 6: Zero AI Mentions Leakage (Layer 6 - STRICT BLOCKER)
-        ai_leakage = re.findall(r'(?i)(?:هوش مصنوعی|artificial intelligence|generative ai|ai-generated|چت‌جی‌پی‌تی|chatgpt|مدل زبانی|زبانی بزرگ|large language model|llm|نوشته شده توسط|ai usage disclosure|افشای استفاده)', full_text)
+        ai_leakage = re.findall(r'(?i)(?:generative\s+ai|ai-generated|چت‌جی‌پی‌تی|chatgpt|written\s+by\s+(?:an?\s+)?(?:ai|llm)|توسط\s+(?:هوش\s+مصنوعی|مدل\s+زبانی)|نوشته\s+شده\s+توسط\s+هوش\s+مصنوعی|تولید\s+شده\s+توسط\s+هوش\s+مصنوعی|ai\s+usage\s+disclosure|افشای\s+استفاده\s+از\s+هوش\s+مصنوعی)', full_text)
         if ai_leakage:
             findings.append(GoldfishFinding(
                 issue_name='UNWARRANTED_AI_DISCLOSURE_LEAKAGE',
@@ -1009,7 +1016,9 @@ def build_final_audit_report_json(
     res = EGMStudySectionCoordinator.conduct_full_study_section_review(md_txt, {}, remediation_round=round_number)
     eff_score = float(sro_score) if sro_score is not None else float(res.overall_nih_score)
     eff_verdict = sro_verdict or res.funding_verdict
-    docx_rep_path = os.path.join(os.path.dirname(os.path.abspath(proposal_md_path)), "DOCX_INSPECTION_REPORT.json")
+    out_dir = os.path.dirname(os.path.abspath(proposal_md_path))
+    docx_rep_path = os.path.join(out_dir, "DOCX_INSPECTION_REPORT.json")
+    det_gate_path = os.path.join(out_dir, "DETERMINISTIC_GATE_REPORT.json")
     hard_05 = True
     hard_07 = True
     if os.path.exists(docx_rep_path):
@@ -1020,6 +1029,7 @@ def build_final_audit_report_json(
             hard_07 = bool(d_rep.get("hard_07_pass", True))
         except Exception:
             pass
+
     hard_constraints = {
         "HARD-01": True,
         "HARD-02": True,
@@ -1029,26 +1039,72 @@ def build_final_audit_report_json(
         "HARD-06": True,
         "HARD-07": hard_07,
     }
+    det_defects = []
+    det_sections_to_patch = []
+    if os.path.exists(det_gate_path):
+        try:
+            with open(det_gate_path, "r", encoding="utf-8") as gf:
+                g_rep = json.load(gf)
+            det_defects = list(g_rep.get("defects") or [])
+            det_sections_to_patch = list(g_rep.get("sections_to_patch") or [])
+            for d in det_defects:
+                code_u = str(d.get("code", "")).upper()
+                if "HARD_01" in code_u or "HARD-01" in code_u:
+                    hard_constraints["HARD-01"] = False
+                if "HARD_02" in code_u or "HARD-02" in code_u or "UNREGISTERED_REFERENCE" in code_u or "UNVERIFIED_QUANTITATIVE_CLAIM" in code_u or "ORPHAN_IN_TEXT_CITATION" in code_u:
+                    hard_constraints["HARD-02"] = False
+                if "HARD_03" in code_u or "HARD-03" in code_u or "BIOSTATS_N_MISMATCH" in code_u or "BIOSTATS_UNVERIFIED_OR_INCOMPLETE" in code_u or "BIOSTATS_PARAM_MISMATCH" in code_u:
+                    hard_constraints["HARD-03"] = False
+                if "HARD_04" in code_u or "HARD-04" in code_u:
+                    hard_constraints["HARD-04"] = False
+                if "HARD_06" in code_u or "HARD-06" in code_u:
+                    hard_constraints["HARD-06"] = False
+        except Exception:
+            pass
+
+    for pf in res.prioritized_findings:
+        raw_sev = str(getattr(pf, "severity", "Major"))
+        norm_sev = "Minor" if raw_sev.lower() == "nit" else raw_sev
+        det_defects.append({
+            "sec": 0,
+            "sev": norm_sev,
+            "code": str(getattr(pf, "issue_name", "EGM_FINDING")),
+            "quote": str(getattr(pf, "affected_scope", "") or ""),
+            "issue": str(getattr(pf, "discrepancy_description", "")),
+            "fix": str(getattr(pf, "rationale_recommendation", "")),
+        })
+
+    try:
+        from core_policies import ENGINE_VERSION as _CORE_ENGINE_VERSION
+    except Exception:
+        _CORE_ENGINE_VERSION = "14.3.9"
+
+    total_blockers = sum(
+        1 for d in det_defects
+        if str(d.get("sev", "")).lower() in {"blocker", "critical", "fatal"}
+    )
     can_deliver = (
         eff_verdict == "APPROVED_FUNDABLE"
         and eff_score <= NIH_APPROVAL_SCORE_CEILING
+        and total_blockers == 0
         and all(hard_constraints.values())
         and (audit_mode == "PROGRAMMATIC_PRECHECK_ONLY" or (citation_verdict == "PASS" and auditor_verdict == "PASS"))
     )
+    effective_final_verdict = (
+        eff_verdict
+        if can_deliver
+        else ("REVISION_REQUIRED" if eff_verdict == "APPROVED_FUNDABLE" else eff_verdict)
+    )
     payload = {
         "schema_version": "2.0",
-        "engine_version": "14.3.8",
+        "engine_version": _CORE_ENGINE_VERSION,
         "audit_mode": audit_mode,
         "weighted_score": eff_score,
-        "blocker_count": sum(
-            1 for r in res.reviewer_results.values()
-            for f in r.findings
-            if str(getattr(f, "severity", "")).lower() in {"blocker", "critical", "fatal"}
-        ),
+        "blocker_count": total_blockers,
         "approved": bool(can_deliver),
-        "stop_reason": eff_verdict,
-        "sections_to_patch": [],
-        "defects": [],
+        "stop_reason": effective_final_verdict,
+        "sections_to_patch": det_sections_to_patch,
+        "defects": det_defects,
         "stage_a_sro_summary": {
             "overall_score": eff_score,
             "verdict": eff_verdict,
@@ -1058,7 +1114,7 @@ def build_final_audit_report_json(
         "stage_b_citation_verifier": {"verdict": citation_verdict, "verified_claims_count": 0, "flagged_claims_count": 0},
         "stage_b_final_auditor": {"verdict": auditor_verdict, "issues": []},
         "hard_constraints": hard_constraints,
-        "final_verdict": eff_verdict,
+        "final_verdict": effective_final_verdict,
         "can_deliver_gate_2": bool(can_deliver),
     }
     os.makedirs(os.path.dirname(os.path.abspath(output_json_path)), exist_ok=True)

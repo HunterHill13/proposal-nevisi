@@ -1,6 +1,6 @@
 # Proposal-Nevisi Standards & Specifications Reference Manual
-**Version:** 14.2.0  
-**Scope:** Iranian Ministry of Health (Pajooheshyar) Proposal Architecture, 7-Archetype Study Polymorphism (+ Usability), Typography & OMML Specifications.
+**Version:** 14.3.9  
+**Scope:** Iranian Ministry of Health (Pajooheshyar) Proposal Architecture, 9-Archetype Study Polymorphism, Typography & OMML Specifications.
 
 ---
 
@@ -13,7 +13,7 @@ Every academic medical research proposal must strictly contain exactly 28 canoni
 | 1 | **موضوع** | Title & Study Identifiers | Full Persian title, English title, running title, project category, target university, and Pajooheshyar domain registration. |
 | 2 | **بیان مسئله** | Statement of the Problem | Mechanistic biological rationale, epidemiological disease burden (GLOBOCAN, WHO/IHME GBD), unmet clinical need, and specific knowledge gap. |
 | 3 | **مرور بر منابع (مقالات و فعالیت های مشابه به موضوع ما)** | Literature Review | Critical evidence synthesis structured with dedicated paragraphs per cited landmark study. Must separate direct target evidence from parallel models. |
-| 4 | **اهمیت وضرورت تحقیق** | Significance & Innovation | Clinical, translational, and socio-economic necessity. Details why the study must be funded now and how it advances current standard of care. |
+| 4 | **اهمیت و ضرورت تحقیق** | Significance & Innovation | Clinical, translational, and socio-economic necessity. Details why the study must be funded now and how it advances current standard of care. |
 | 5 | **تعریف واژه ها (واژه های بولد و علمی که نیازمند توضیح هستند)** | Operational Definitions | Rigorous operational definitions for all primary interventions, biomarkers, pharmacological agents, clinical indices, and outcome measures. |
 | 6 | **اهداف جزیی (تعیین تاثیر متغیر مستقل روی متغیر وابسته)** | Specific Aims | Quantifiable, hypothesis-driven aims testing specific independent-dependent variable relationships. |
 | 7 | **اهداف کلی (همین موضوع با کلمه تعیین..)** | Primary Objective | Formal overarching objective matching the study title, prefixed with "تعیین...". |
@@ -30,10 +30,10 @@ Every academic medical research proposal must strictly contain exactly 28 canoni
 | 18 | **معیار های خروج از مطالعه** | Exclusion Criteria | Specific confounding comorbidities, pre-treatments, sample contamination, protocol non-compliance, or dropouts. |
 | 19 | **ابزار های گردآوری اطلاعات** | Data Collection Instruments & Equipment | Specialized laboratory instrumentation (e.g., flow cytometer, qPCR, spectrophotometer), standardized case report forms (eCRF), or validated questionnaires. |
 | 20 | **تعیین اعتبار ابزار گردآوری** | Tool Validity & Calibration | Instrument calibration protocols, international reference standards, assay sensitivity/specificity, or psychometric content/construct validity (CVI/CVR). |
-| 21 | **تعیین ابزار گردآوری** | Tool Reliability & Reproducibility | Inter-rater and intra-rater reliability, test-retest intraclass correlation (ICC), Cronbach's alpha, or inter-assay coefficient of variation ($CV < 10\%$). |
+| 21 | **تعیین پایایی / قابلیت اعتماد ابزار گردآوری** | Tool Reliability & Reproducibility | Inter-rater and intra-rater reliability, test-retest intraclass correlation (ICC), Cronbach's alpha, or inter-assay coefficient of variation ($CV < 10\%$). |
 | 22 | **حجم نمونه و روش محاسبه آن** | Sample Size Calculation | Formal statistical calculation utilizing validated formulas (Chow & Wang, Festing & Mead, Cochran, Buderer) with explicit $\alpha$, power ($1-\beta$), effect sizes, and attrition buffers. |
 | 23 | **روش تجزیه و تحلیل داده** | Statistical Analysis Plan | Normality testing (Shapiro-Wilk), parametric/non-parametric tests (ANOVA, ANCOVA, Kruskal-Wallis), multivariable regression, effect sizes, and analysis software. |
-| 24 | **ملاحظلات اخلاقی در صورت نیاز** | Ethical Considerations | National Research Ethics Committee compliance, institutional IRB approval code, informed consent procedures, biological sample handling, and data confidentiality. |
+| 24 | **ملاحظات اخلاقی در صورت نیاز** | Ethical Considerations | National Research Ethics Committee compliance, institutional IRB approval code, informed consent procedures, biological sample handling, and data confidentiality. |
 | 25 | **نحوه رعایت نکات امنیتی و حفاظت پروژه در صورت نیاز** | Biosafety & Risk Management | Biosafety Level (BSL-1/BSL-2) protocols, chemical hazard handling, hazardous waste disposal, personal protective equipment (PPE), and emergency spill procedures. |
 | 26 | **مشکلات و محدودیت ها** | Potential Pitfalls & Limitations | Potential technical bottlenecks, biological model limitations, loss to follow-up, batch effects, and explicit mitigation strategies. |
 | 27 | **روش انجام طرح، شیوه اجرایی مراحل طرح و چگونگی جمع آوری اطلاعات** | Step-by-Step Experimental Protocol | Exhaustive, reproducible procedural protocol detailing reagents, concentrations, incubation times, positive/negative controls, and assay steps. |
@@ -41,7 +41,7 @@ Every academic medical research proposal must strictly contain exactly 28 canoni
 
 ---
 
-## 2. Seven-Archetype (+ Usability) Study Polymorphism Matrix
+## 2. Nine-Archetype Study Polymorphism Matrix
 
 The proposal generation engine dynamically adapts all 28 sections based on the resolved canonical study archetype:
 
@@ -50,12 +50,12 @@ The proposal generation engine dynamically adapts all 28 sections based on the r
                             │    Study Archetype Classifier          │
                             └───────────────────┬────────────────────┘
                                                 │
-    ┌────────────┬────────────┬────────────┬────┴───────┬──────────────┬───────────────┬────────────┐
-    ▼            ▼            ▼            ▼            ▼              ▼               ▼            ▼
-clinical_rct  in_vivo     in_vitro   health_systems epidemiological diagnostic   scoping_review  usability
-- CONSORT     - ARRIVE 2  - MIQE/GCCP - WHO WHS/NHA - STROBE      - STARD 2015 - PRISMA-ScR/JBI - Nielsen-SUS
-- N=128 (64)  - Mead Eq.  - ToxRTool  - Cochran+DEFF - Prevalence - Buderer    - Search Satur.  - 1-(1-L)^n
-- ANCOVA/ITT  - Rep.ANOVA - 2W-ANOVA  - AOR/Kakwani  - Regression - ROC / AUC  - Kappa/ICC/RD   - SUS Score
+    ┌───────────┬───────────┬───────────┬───────┴──┬─────────────┬──────────────┬───────────────┬────────────────┬───────────┐
+    ▼           ▼           ▼           ▼          ▼             ▼              ▼               ▼                ▼           │
+clinical_rct in_vivo    in_vitro  health_systems epidemiological diagnostic  scoping_review  narrative_review  usability
+- CONSORT   - ARRIVE 2  - MIQE/GCCP - WHO WHS/NHA - STROBE      - STARD 2015 - PRISMA-ScR/JBI - SANRA 2019     - Nielsen-SUS
+- N=128     - Mead Eq.  - ToxRTool  - Cochran+DEFF - Prevalence - Buderer    - Search Satur.  - Concept Satur. - 1-(1-L)^n
+- ANCOVA/ITT - Rep.ANOVA - 2W-ANOVA - AOR/Kakwani - Regression  - ROC / AUC  - Kappa/ICC/RD   - Thematic Synth - SUS Score
 ```
 
 ### Archetype Invariants:
@@ -68,7 +68,7 @@ clinical_rct  in_vivo     in_vitro   health_systems epidemiological diagnostic  
 
 2. **`in_vivo` (Animal Model Experimentation):**
    - **Framework:** ARRIVE 2.0 guidelines and 3Rs principle (Replacement, Reduction, Refinement).
-   - **Sample Size:** Festing & Mead Resource Equation: $E = N - B - T$, where $10 \le E \le 20$. For 4 treatment groups ($T=4$) and 1 block ($B=1$), $N=24$ animals ($n=6$ per group gives $E = 24 - 1 - 4 = 19$).
+   - **Sample Size:** Festing & Mead Resource Equation: $E = N - T$, where $10 \le E \le 20$. For 4 treatment groups ($T=4$) and $N=24$ animals ($n=6$ per group), $E = 24 - 4 = 20 \in [10, 20]$.
    - **Analysis:** One-way or Repeated-Measures ANOVA followed by Tukey/Bonferroni post-hoc tests; survival curves with Kaplan-Meier and Log-Rank test.
    - **Ethics:** National animal welfare guidelines, humane endpoints, certified animal care facility protocols.
 
@@ -102,7 +102,13 @@ clinical_rct  in_vivo     in_vitro   health_systems epidemiological diagnostic  
    - **Analysis:** PRISMA-ScR flow charting, dual-reviewer inter-rater agreement (Cohen's $\kappa$ / ICC), thematic/quantitative charting, and pooled descriptive risk difference (RD) summaries where appropriate.
    - **Ethics:** Exempt secondary synthesis registration (OSF/PROSPERO protocol transparency) and unbiased conflict-of-interest reporting.
 
-8. **`usability` (Usability & Digital Health Evaluation — Nielsen-Landauer & SUS):**
+8. **`narrative_review` (Narrative Review — SANRA 2019):**
+   - **Framework:** SANRA 2019 (Scale for the Assessment of Narrative Review Articles) for transparent thematic/conceptual synthesis of peer-reviewed literature.
+   - **Sample Size:** Conceptual saturation and transparent literature selection criteria (no Cochran formula, alpha, or statistical power).
+   - **Analysis:** Thematic synthesis, structured evidence comparison tables, and transparent reconciliation of concordant vs. discordant findings.
+   - **Ethics:** Exempt secondary literature synthesis with transparent conflict-of-interest reporting and citation integrity.
+
+9. **`usability` (Usability & Digital Health Evaluation — Nielsen-Landauer & SUS):**
    - **Framework:** Nielsen-Landauer heuristic problem discovery model and System Usability Scale (SUS) validation for clinical software, mHealth, and digital workflows.
    - **Sample Size:** Nielsen-Landauer discovery curve $P(n) = 1 - (1 - L)^n$ ($L \approx 0.31$ per evaluator -> $n \ge 5\text{--}15$ usability testers; comparative SUS arms sized via Cohen's $d$ when inferential).
    - **Analysis:** Task completion rate, time-on-task, heuristic severity ratings, and aggregate SUS score ($0\text{--}100$).
@@ -112,7 +118,7 @@ clinical_rct  in_vivo     in_vitro   health_systems epidemiological diagnostic  
 
 ## 3. MeSH Query Expansion & Dual-Path Balanced Search
 
-The search engine (`scripts/mesh_query_expander.py` and `scripts/generic_search_planner.py`) incorporates **122 standardized MeSH descriptors across 8 specialized categories**:
+The search engine (`scripts/mesh_query_expander.py` and `scripts/generic_search_planner.py`) incorporates **123 standardized MeSH descriptors organized into 8 semantic categories in `MESH_THESAURUS`** (`disease`, `organism`, `pharmacology`, `therapy`, `health_economics`, `mechanism`, `diagnostic`, `delivery`), spanning **11 illustrative biomedical specialty areas**:
 1. **Oncology & Hematology:** Neoplasms, Carcinoma, Leukemia, Apoptosis, Antineoplastic Agents.
 2. **Cardiovascular Medicine:** Myocardial Infarction, Heart Failure, Hypertension, Atherosclerosis.
 3. **Nephrology & Urology:** Acute Kidney Injury, Renal Insufficiency Chronic, Glomerulonephritis.

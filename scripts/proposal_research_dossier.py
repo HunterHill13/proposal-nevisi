@@ -255,6 +255,8 @@ class ProposalResearchDossier:
         status: str = "EXECUTED",
     ) -> None:
         """Records real bibliographic query execution telemetry."""
+        if self.is_sealed:
+            raise RuntimeError("DOSSIER_SEALED_IMMUTABLE: Cannot add executed query after dossier is sealed.")
         self.executed_queries.append({
             "database": str(database),
             "query": str(query),
@@ -266,6 +268,8 @@ class ProposalResearchDossier:
 
     def set_negative_findings_caveat(self, caveat: str) -> None:
         """Records explicit caveat when zero negative/null findings are retrieved."""
+        if self.is_sealed:
+            raise RuntimeError("DOSSIER_SEALED_IMMUTABLE: Cannot modify negative findings caveat after dossier is sealed.")
         self.negative_findings_caveat = str(caveat or "").strip()
 
     def to_dict(self) -> Dict[str, Any]:
@@ -305,8 +309,13 @@ class ProposalResearchDossier:
         dossier.literature_evidence = data.get("literature_evidence", [])
         dossier.literature_rob_evaluations = data.get("literature_rob_evaluations", [])
         dossier.contradictory_evidence = data.get("contradictory_evidence", [])
+        dossier.contradiction_status = data.get("contradiction_status", "")
+        dossier.quarantined_records = data.get("quarantined_records", [])
         dossier.limitations_and_boundaries = data.get("limitations_and_boundaries", [])
         dossier.negative_search_strategy = data.get("negative_search_strategy")
+        dossier.negative_search_verification = data.get("negative_search_verification") or {}
+        dossier.negative_findings_caveat = data.get("negative_findings_caveat") or ""
+        dossier.executed_queries = data.get("executed_queries", [])
         dossier.audit_report = data.get("audit_report")
         return dossier
 
@@ -329,8 +338,12 @@ class ProposalResearchDossier:
         sf = str(self.methodological_invariants.get("study_family", "")).lower()
         alpha = self.methodological_invariants.get("alpha")
         power = self.methodological_invariants.get("power")
-        if any(k in sf for k in ("scoping", "prisma", "مرور دامنه‌ای")) or alpha in (None, "N/A", 0, 0.0):
+        if any(k in sf for k in ("scoping", "prisma", "مرور دامنه‌ای")):
             return "N/A (غیرکاربردی در طراحی مرور دامنه‌ای / PRISMA-ScR)"
+        if any(k in sf for k in ("narrative", "sanra", "مرور روای")):
+            return "N/A (غیرکاربردی در طراحی مرور روایتی / SANRA 2019)"
+        if alpha in (None, "N/A", 0, 0.0):
+            return "N/A (غیرکاربردی)"
         return f"$\\alpha={alpha}, 1-\\beta={power}$"
 
     def export_markdown(self, output_path: str) -> str:
@@ -417,9 +430,9 @@ class ProposalResearchDossier:
                         md_lines.append(f"  > \"{p}\"")
                 md_lines.append("")
 
-            # Render Risk of Bias Table for Baseline Literature (omitted in scoping_review per PRISMA-ScR)
+            # Render Risk of Bias Table for Baseline Literature (omitted in scoping/narrative reviews)
             _sf = str(self.methodological_invariants.get("study_family", "")).lower()
-            if self.literature_rob_evaluations and not any(k in _sf for k in ("scoping", "prisma", "مرور دامنه‌ای")):
+            if self.literature_rob_evaluations and not any(k in _sf for k in ("scoping", "narrative", "sanra", "prisma", "مرور دامنه‌ای", "مرور روایتی")):
                 try:
                     from pre_emptive_risk_of_bias_mitigator import BaselinePaperQualityAuditor
                     rob_table = BaselinePaperQualityAuditor.render_markdown_table(self.literature_rob_evaluations)

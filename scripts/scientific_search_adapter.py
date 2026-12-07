@@ -22,6 +22,7 @@ import ssl
 import sys
 import json
 import time
+import datetime
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -220,7 +221,7 @@ class KDenseCompatibilityBackend(BaseScientificSearchBackend):
 class ScientificSearchAdapter:
     """Universal federated scientific search engine and deduplication adapter."""
 
-    USER_AGENT = "Proposal-Nevisi/8.2 (Universal Biomedical Engine; mailto:audit@proposal-nevisi.org)"
+    USER_AGENT = "Proposal-Nevisi/14.3.9 (Universal Biomedical Engine; mailto:audit@proposal-nevisi.org)"
     DEFAULT_TIMEOUT_SECONDS = 10
     MAX_RETRIES = 3
     BACKOFF_BASE_SECONDS = 1.0
@@ -267,9 +268,10 @@ class ScientificSearchAdapter:
         return self._registered_backends.get(name)
 
     def _rate_limit(self, db_key: str):
-        """Enforces cooperative rate-limiting per source API (<= 3 req/s)."""
+        """Enforces cooperative rate-limiting per source API (<= 3 req/s, or 10 req/s with NCBI API key)."""
         now = time.time()
-        delay = max(float(getattr(self, "request_delay", 0.34)), 0.34)
+        min_floor = 0.12 if (db_key == "pubmed" and self.ncbi_api_key) else 0.34
+        delay = max(float(getattr(self, "request_delay", min_floor)), min_floor)
         last = self.last_request_time.get(db_key, 0.0)
         elapsed = now - last
         if elapsed < delay:
@@ -375,6 +377,8 @@ class ScientificSearchAdapter:
             return {}
 
         abstracts_map: Dict[str, str] = {}
+        if "<!DOCTYPE" in xml_text or "<!ENTITY" in xml_text:
+            return {}
         try:
             root = ET.fromstring(xml_text)
             for article in root.iter("PubmedArticle"):
@@ -515,7 +519,7 @@ class ScientificSearchAdapter:
 
         self._rate_limit("pubmed")
         # NCBI E-search sort mapping
-        sort_val = "pub_date" if sort_by in ["date", "pub_date", "recent"] else ""
+        sort_val = "pub_date" if sort_by in ["date", "pub_date", "recent"] else "relevance"
         search_params = {
             "db": "pubmed",
             "term": query,
@@ -583,6 +587,8 @@ class ScientificSearchAdapter:
                 if year_m:
                     year = int(year_m.group(1))
 
+                pubtypes = [str(pt) for pt in (item.get("pubtype") or []) if pt]
+                is_retracted_pt = any("retract" in pt.lower() for pt in pubtypes)
                 rec = {
                     "database": "PubMed",
                     "pmid": pmid,
@@ -592,6 +598,8 @@ class ScientificSearchAdapter:
                     "journal": str(item.get("source", "")).strip(),
                     "year": year,
                     "publication_date": pubdate,
+                    "publication_type": pubtypes,
+                    "is_retracted": is_retracted_pt,
                     "raw_metadata": item
                 }
                 # Assign authentic abstract if fetched from NCBI E-Fetch
@@ -652,9 +660,12 @@ class ScientificSearchAdapter:
             author_str = str(item.get("authorString", ""))
             authors = [a.strip() for a in author_str.split(",") if a.strip()]
 
+            pub_types_epmc = [str(pt) for pt in (item.get("pubTypeList", {}).get("pubType") or []) if pt]
+            is_retracted_epmc = any("retract" in pt.lower() for pt in pub_types_epmc) or title.lower().startswith("retracted:")
             records.append({
                 "database": "Europe PMC",
                 "pmid": pmid,
+                "pmcid": str(item.get("pmcid", "")).strip() or None,
                 "doi": doi,
                 "title": title,
                 "authors": authors,
@@ -662,6 +673,7 @@ class ScientificSearchAdapter:
                 "year": year,
                 "abstract": str(item.get("abstractText", "")).strip(),
                 "cited_by_count": item.get("citedByCount", 0),
+                "is_retracted": is_retracted_epmc,
                 "raw_metadata": item
             })
 
@@ -750,6 +762,8 @@ class ScientificSearchAdapter:
                 "year": year,
                 "abstract": abstract,
                 "cited_by_count": item.get("cited_by_count", 0),
+                "is_retracted": bool(item.get("is_retracted", False)),
+                "referenced_works": list(item.get("referenced_works") or []),
                 "raw_metadata": item
             })
 
@@ -1231,8 +1245,23 @@ class ScientificSearchAdapter:
             p_dict_sm = GenericReferenceAuditor._extract_model_dict(problem_model)
             target_agents = []
             for ag in p_dict_sm.get("interventions_or_exposures", []):
-                n = ag.get("name") if isinstance(ag, dict) else str(ag)
-                if n: target_agents.append(str(n).lower())
+                if isinstance(ag, dict):
+                    n = ag.get("name")
+                    if n:
+                        target_agents.append(str(n).lower())
+                        for en_tok in re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', str(n)):
+                            if en_tok.lower() not in target_agents:
+                                target_agents.append(en_tok.lower())
+                    for s_tok in (ag.get("synonyms") or []) + (ag.get("mesh_terms") or []):
+                        if s_tok and str(s_tok).lower() not in target_agents:
+                            target_agents.append(str(s_tok).lower())
+                else:
+                    s_ag = str(ag).strip()
+                    if s_ag:
+                        target_agents.append(s_ag.lower())
+                        for en_tok in re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', s_ag):
+                            if en_tok.lower() not in target_agents:
+                                target_agents.append(en_tok.lower())
 
             is_foundational_sm = bool(r.get("foundational_justification", {}).get("is_justified")) or r.get("is_methodological_landmark", False) or r.get("study_design") == "METHODOLOGICAL_LANDMARK"
             if target_agents and not is_foundational_sm:
@@ -1635,7 +1664,7 @@ class SeedPaperDiscoveryEngine:
             return "HIGHLY_CITED_FOUNDATIONAL"
 
         # 7. RECENT_HIGH_IMPACT
-        if year and isinstance(year, int) and year >= 2022:
+        if year and isinstance(year, int) and year >= (datetime.datetime.now().year - 4):
             return "RECENT_HIGH_IMPACT"
 
         # Default fallback
@@ -1944,7 +1973,7 @@ class ResearchRunManifest:
         saturation_summary: Dict[str, Any],
         screening_funnel: Dict[str, Any],
         selected_references: List[Dict[str, Any]],
-        engine_version: str = "8.5.0"
+        engine_version: str = "14.3.9"
     ) -> Dict[str, Any]:
         """Builds a complete, deterministic research manifest."""
         import datetime
@@ -2364,11 +2393,10 @@ class LiveReferenceVerificationGate:
     ):
         self._is_default_cache = (cache_dir is None)
         self.cache_dir = cache_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".cache")
-        if not self._is_default_cache:
-            try:
-                os.makedirs(self.cache_dir, exist_ok=True)
-            except Exception:
-                self.cache_dir = os.path.dirname(os.path.abspath(__file__))
+        try:
+            os.makedirs(self.cache_dir, exist_ok=True)
+        except Exception:
+            self.cache_dir = os.path.dirname(os.path.abspath(__file__))
         self.cache_file = os.path.join(self.cache_dir, self.CACHE_FILE_NAME)
         self.timeout = timeout
         self.ncbi_api_key = ncbi_api_key or os.environ.get("NCBI_API_KEY")
@@ -2452,7 +2480,7 @@ class LiveReferenceVerificationGate:
             if not (mode in ("online", "auto") and is_fixture_cache):
                 if asserted_title and cached.get("verified_title"):
                     sim = self._calculate_title_similarity(asserted_title, cached["verified_title"])
-                    if sim >= 0.60:
+                    if sim >= 0.65:
                         return {**cached, "from_cache": True, "title_similarity": round(sim, 3)}
                 elif not is_fixture_cache and len(asserted_title) >= 10:
                     return {**cached, "from_cache": True}
@@ -2514,7 +2542,19 @@ class LiveReferenceVerificationGate:
             summary_res = self.adapter.fetch_pubmed_summary([pmid])
             if summary_res and pmid in summary_res:
                 doc = summary_res[pmid]
-                resolved_title = str(doc.get("title", "")).strip().rstrip(".")
+                doc_pubtypes = " ".join(str(pt) for pt in (doc.get("pubtype") or [])).lower()
+                doc_title_raw = str(doc.get("title", "")).strip().rstrip(".")
+                if "retracted" in doc_pubtypes or doc_title_raw.lower().startswith("retracted:"):
+                    return {
+                        "is_verified": False,
+                        "status": "REJECTED_RETRACTED_PUBLICATION",
+                        "verified_title": doc_title_raw,
+                        "verified_pmid": pmid,
+                        "verified_doi": doi,
+                        "is_retracted": True,
+                        "reason": "Retracted publication detected via PubMed E-Summary metadata.",
+                    }
+                resolved_title = doc_title_raw
                 verification_source = "NCBI_EUTILS_ESUMMARY"
                 verified_authors = [a.get("name", "") for a in doc.get("authors", []) if a.get("name")]
                 pubdate = str(doc.get("pubdate", ""))
@@ -2537,7 +2577,19 @@ class LiveReferenceVerificationGate:
                 msg = cross_res["message"]
                 t_list = msg.get("title", [])
                 if t_list:
-                    resolved_title = str(t_list[0]).strip().rstrip(".")
+                    cr_title_raw = str(t_list[0]).strip().rstrip(".")
+                    cr_updates = " ".join(str(u.get("type", "")) + " " + str(u.get("label", "")) for u in (msg.get("update-to") or []) if isinstance(u, dict)).lower()
+                    if "retract" in cr_updates or cr_title_raw.lower().startswith("retracted:"):
+                        return {
+                            "is_verified": False,
+                            "status": "REJECTED_RETRACTED_PUBLICATION",
+                            "verified_title": cr_title_raw,
+                            "verified_pmid": pmid,
+                            "verified_doi": doi,
+                            "is_retracted": True,
+                            "reason": "Retracted publication detected via Crossref update-to/title metadata.",
+                        }
+                    resolved_title = cr_title_raw
                     verification_source = "CROSSREF_API"
                     # Authors
                     for aut in msg.get("author", []):
@@ -2994,7 +3046,7 @@ class FullTextRetrievalEngine:
         doi = str(record.get("doi") or "").strip().lower()
         pmcid = str(record.get("pmcid") or "").strip()
 
-        safe_key = re.sub(r'[^a-zA-Z0-9_-]', '_', pmcid or pmid or doi or record.get("title", "study")[:30])
+        safe_key = re.sub(r'[^a-zA-Z0-9_-]', '_', pmcid or pmid or doi or (record.get("title") or "study")[:30])
         cache_path = os.path.join(self.cache_dir, f"{safe_key}.txt")
 
         fulltext = None
@@ -3117,11 +3169,19 @@ class FullTextRetrievalEngine:
             else:
                 # Check Dual Criterion for Abstract-Only Exception:
                 # Criterion 1: Seminal Methodological Landmark
+                title_l = str(s.get("title", "")).lower()
+                authors_l = str(s.get("authors", "")).lower()
+                abstract_l = str(s.get("abstract", "")).lower()
+                is_chou_landmark = (
+                    "chou" in authors_l
+                    and any(kw in f"{title_l} {abstract_l}" for kw in ["median-effect", "median effect", "combination index", "compusyn"])
+                )
                 is_landmark = bool(
                     s.get("is_methodological_landmark") or
                     s.get("foundational_justification") or
-                    any(lm in str(s.get("title", "")).lower() for lm in ["median effect", "tetrazolium", "clonogenic assay"]) or
-                    any(lm in str(s.get("authors", "")).lower() for lm in ["chou", "mosmann", "franken"])
+                    any(lm in title_l for lm in ["median effect", "tetrazolium", "clonogenic assay"]) or
+                    is_chou_landmark or
+                    any(lm in authors_l for lm in ["mosmann", "franken"])
                 )
                 # Criterion 2: Irreplaceable direct study with explicit justification
                 has_valid_justification = bool(s.get("abstract_only_justification") and len(str(s.get("abstract_only_justification")).strip()) >= 10)

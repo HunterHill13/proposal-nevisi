@@ -191,13 +191,34 @@ def add_r(p, text, font_name="Dubai", size_pt=10.5, bold=False, italic=False, co
 def add_bidi_text(p, text, font_name="Dubai", size_pt=10.5, bold=False, italic=False, color_rgb=(0x2D, 0x37, 0x48)):
     if not text:
         return
+    # Split valid inline math $...$ (excluding currency like $1,200) and render as native <m:oMath>
+    if NativeOmmlMathEngine is not None and "$" in str(text):
+        _inline_math_re = re.compile(r'((?<!\\)\$(?!\d+(?:[.,]\d+)*[kKmMbB+%]?(?:\s|$|[-–,.\)/]))([^$\n]+?)\$)')
+        parts = []
+        last_idx = 0
+        for m in _inline_math_re.finditer(str(text)):
+            inner = m.group(2)
+            if re.search(r'(?:[\\\^_=<>+/α-ωΑ-Ω*]|^[A-Za-z](?:_{?[A-Za-z0-9]+}?|\^{?[A-Za-z0-9]+}?)?$)', inner.strip()):
+                if m.start() > last_idx:
+                    parts.append(("text", str(text)[last_idx:m.start()]))
+                parts.append(("math", m.group(1)))
+                last_idx = m.end()
+        if parts:
+            if last_idx < len(str(text)):
+                parts.append(("text", str(text)[last_idx:]))
+            for kind, seg in parts:
+                if kind == "math":
+                    NativeOmmlMathEngine.insert_math_into_paragraph(p, seg, is_display=False)
+                else:
+                    add_bidi_text(p, seg, font_name=font_name, size_pt=size_pt, bold=bold, italic=italic, color_rgb=color_rgb)
+            return
     if NativeOmmlMathEngine is not None:
         try:
             text = NativeOmmlMathEngine.clean_text_of_latex(text)
         except Exception:
             pass
     text = str(text).replace('\r\n', ' ').replace('\n', ' ').replace('\r', ' ')
-    pattern = r'(\[[0-9,\s\-–]+\]|\([A-Za-z\u00C0-\u024F0-9_\-\s,\./%α-ωΑ-Ω→⇌⇄<>=\+\^±":]+\)|[A-Za-z\u00C0-\u024F0-9_\-\./%α-ωΑ-Ω\+\^±"]+(?:\s+[A-Za-z\u00C0-\u024F0-9_\-\./%α-ωΑ-Ω\+\^±":<>=→⇌⇄]+)*|[→⇌⇄]|(?:<=|>=|[<>=])\s*\d+(?:\.\d+)?)'
+    pattern = r'(\[[0-9,\s\-–]+\]|\([A-Za-z\u00C0-\u024F0-9_\-\s,\./%α-ωΑ-Ω→⇌⇄<>=\+\^±":;\']+\)|[A-Za-z\u00C0-\u024F0-9_\-\./%α-ωΑ-Ω\+\^±"]+(?:\s+[A-Za-z\u00C0-\u024F0-9_\-\./%α-ωΑ-Ω\+\^±":<>=→⇌⇄]+)*|[→⇌⇄]|(?:<=|>=|[<>=])\s*\d+(?:\.\d+)?)'
     tokens = re.split(pattern, text)
     for tok in tokens:
         if not tok:
@@ -218,6 +239,20 @@ def add_bidi_text(p, text, font_name="Dubai", size_pt=10.5, bold=False, italic=F
 
 def add_formatted_bidi_text(p, text, font_name="Dubai", size_pt=10.5, default_bold=False, default_italic=False, color_rgb=(0x2D, 0x37, 0x48)):
     text = re.sub(r'`([^`\n]+)`', r'\1', str(text or ""))
+    # Protect inline math $...$ BEFORE splitting *italic* / **bold** so $a * b$ isn't torn apart
+    math_slots: List[str] = []
+    _math_prot_re = re.compile(r'((?<!\\)\$(?!\d+(?:[.,]\d+)*[kKmMbB+%]?(?:\s|$|[-–,.\)/]))([^$\n]+?)\$)')
+
+    def _stash_math(m):
+        if re.search(r'(?:[\\\^_=<>+/α-ωΑ-Ω*]|^[A-Za-z](?:_{?[A-Za-z0-9]+}?|\^{?[A-Za-z0-9]+}?)?$)', m.group(2).strip()):
+            idx = len(math_slots)
+            math_slots.append(m.group(1))
+            return f"__DOCX_MATH_{idx}__"
+        return m.group(0)
+
+    if "$" in text:
+        text = _math_prot_re.sub(_stash_math, text)
+
     segments = re.split(r'(\*\*.*?\*\*|(?<![A-Za-z0-9])\*[^\*\n]+?\*(?![A-Za-z0-9]))', text)
     for seg in segments:
         if not seg:
@@ -231,6 +266,8 @@ def add_formatted_bidi_text(p, text, font_name="Dubai", size_pt=10.5, default_bo
         elif seg.startswith('*') and seg.endswith('*') and len(seg) >= 2:
             it = True
             clean = seg[1:-1]
+        for idx, m_expr in enumerate(math_slots):
+            clean = clean.replace(f"__DOCX_MATH_{idx}__", m_expr)
         add_bidi_text(p, clean, font_name=font_name, size_pt=size_pt, bold=b, italic=it, color_rgb=color_rgb)
 
 def add_title(doc, main_title):
@@ -404,7 +441,16 @@ def add_ref_item(doc, text):
             bidi.set(qn('w:val'), '0')
         fa_to_en = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
         clean_ref_text = text.translate(fa_to_en)
-        add_r(p, clean_ref_text, font_name="Times New Roman", size_pt=9.5, color_rgb=(0x2D, 0x37, 0x48), is_rtl=False)
+        ref_segs = re.split(r'(\*\*.*?\*\*|(?<![A-Za-z0-9])\*[^\*\n]+?\*(?![A-Za-z0-9]))', clean_ref_text)
+        for seg in ref_segs:
+            if not seg:
+                continue
+            b_ref, it_ref, seg_txt = False, False, seg
+            if seg.startswith('**') and seg.endswith('**') and len(seg) >= 4:
+                b_ref, seg_txt = True, seg[2:-2]
+            elif seg.startswith('*') and seg.endswith('*') and len(seg) >= 2:
+                it_ref, seg_txt = True, seg[1:-1]
+            add_r(p, seg_txt, font_name="Times New Roman", size_pt=9.5, bold=b_ref, italic=it_ref, color_rgb=(0x2D, 0x37, 0x48), is_rtl=False)
     return p
 
 def is_table_separator(line: str) -> bool:
@@ -526,6 +572,24 @@ def _truncate_word_safe(text: str, max_len: int = 110) -> str:
     return cut + "..."
 
 
+def _clean_cover_location(text: str, max_len: int = 220) -> str:
+    """Normalizes cover-page study_location without ever appending ellipsis ('...' / '…')."""
+    clean = re.sub(r'\s+', ' ', str(text or "")).strip()
+    clean = re.sub(r'^[*▪•\-\s]+', '', clean).replace("**", "").strip()
+    clean = re.sub(r'(?:\.\.\.|…)+$', '', clean).strip()
+    if len(clean) <= max_len:
+        return clean
+    window = clean[:max_len]
+    for delim in ("؛", ";", "—", "-", "،", ","):
+        pos = window.rfind(delim)
+        if pos >= max_len // 3:
+            trimmed = window[:pos].strip().rstrip("؛;—-،,")
+            if trimmed:
+                return trimmed
+    cut = window.rsplit(" ", 1)[0].strip()
+    return cut if cut else window.strip()
+
+
 def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
     """Extracts cover-page metadata dynamically from proposal Markdown via core_policies."""
     from core_policies import classify_study_archetype, parse_proposal_sections
@@ -537,7 +601,7 @@ def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
     en_title = ""
     if sec1:
         m_fa = re.search(
-            r"(?:عنوان\s*فارسی(?:\s*\([^\)]*\))?\s*:?\s*\**\s*(?:\r?\n)?)\s*([^\n]+)",
+            r"(?:عنوان\s*فارسی(?:\s*\([^\)]*\))?\s*:?\s*\**\s*(?:\r?\n)*)\s*([^\n]+)",
             sec1,
             re.IGNORECASE,
         )
@@ -545,7 +609,7 @@ def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
             fa_title = re.sub(r'^[*▪•\-\s]+|\**$', '', m_fa.group(1)).strip()
 
         m_en = re.search(
-            r"(?:عنوان\s*انگلیسی(?:\s*\([^\)]*\))?\s*:?\s*\**\s*(?:\r?\n)?)\s*([A-Za-z0-9][^\n]+)",
+            r"(?:عنوان\s*انگلیسی(?:\s*\([^\)]*\))?\s*:?\s*\**\s*(?:\r?\n)*)\s*([A-Za-z0-9][^\n]+)",
             sec1,
             re.IGNORECASE,
         )
@@ -567,7 +631,11 @@ def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
                 fa_title = cand
 
     sec_for_type = dict(sections)
-    if len(sections) <= 15 and 14 in sec_for_type and "منابع" in sec_for_type.get(14, ""):
+    if len(sections) <= 15 and 14 in sec_for_type and re.search(
+        r'(?:^|\n)##?\s*(?:14|۱۴)[\.\-:]?\s*(?:منابع|فهرست\s*منابع|references)',
+        md_text,
+        re.IGNORECASE,
+    ):
         sec_for_type.pop(14, None)
 
     archetype = classify_study_archetype(md_text if not sec_for_type else "", sections=sec_for_type)
@@ -600,7 +668,7 @@ def extract_proposal_metadata(md_text: str) -> Dict[str, str]:
             clean_loc = re.sub(r'^[*▪•\-\s]+', '', loc_line).replace("**", "").strip()
             if clean_loc and len(clean_loc) > 8 and not clean_loc.startswith("<!--"):
                 first_sent = re.split(r'[\.\n]', clean_loc)[0].strip()
-                study_location = _truncate_word_safe(first_sent, max_len=110)
+                study_location = _clean_cover_location(first_sent, max_len=220)
                 break
 
     sec_cnt = len(sections)
@@ -754,7 +822,7 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
     # Sibling PROPOSAL_SPEC.json / PROPOSAL_RESEARCH_DOSSIER.json lookup + explicit key normalization
     md_dir = os.path.dirname(os.path.abspath(md_path))
     spec_override: Dict[str, Any] = {}
-    for sib_name in ("PROPOSAL_SPEC.json", "PROPOSAL_RESEARCH_DOSSIER.json"):
+    for sib_name in ("PROPOSAL_RESEARCH_DOSSIER.json", "PROPOSAL_SPEC.json"):
         sib_path = os.path.join(md_dir, sib_name)
         if os.path.exists(sib_path):
             try:
@@ -772,6 +840,8 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
         for k in ("title_en", "english_title", "research_title_en", "title_fa", "fa_title", "university", "department"):
             if src.get(k):
                 resolved_meta[k] = str(src[k])
+        if src.get("title_fa") and not resolved_meta.get("fa_title"):
+            resolved_meta["fa_title"] = str(src["title_fa"])
         if src.get("research_title_en") and not resolved_meta.get("english_title"):
             resolved_meta["english_title"] = str(src["research_title_en"])
         if src.get("title_en") and not resolved_meta.get("english_title"):
@@ -796,7 +866,7 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
         ]:
             if src.get(src_k):
                 val_str = str(src[src_k]).strip()
-                resolved_meta[dst_k] = _truncate_word_safe(val_str, max_len=110) if dst_k == "study_location" else val_str
+                resolved_meta[dst_k] = _clean_cover_location(val_str, max_len=220) if dst_k == "study_location" else val_str
 
     if spec_override:
         _apply_cover_overrides(spec_override)
@@ -906,9 +976,6 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
         elif stripped.startswith('#### '):
             add_h3(doc, stripped[5:].strip())
             continue
-        elif stripped.startswith('>'):
-            add_callout_box(doc, stripped)
-            continue
         elif is_refs and (re.match(r'^\d+\.\s+', stripped) or re.match(r'^\[\d+\]\s*', stripped)):
             add_ref_item(doc, stripped)
             continue
@@ -916,11 +983,10 @@ def build_proposal_docx(md_path: str, output_docx_path: str, font_name: str = "D
         is_formula_line = (
             (stripped.startswith('$$') and stripped.endswith('$$') and len(stripped) > 4) or
             (stripped.startswith(r'\[') and stripped.endswith(r'\]')) or
-            (stripped.startswith('$') and stripped.endswith('$') and len(stripped) > 2 and ('=' in stripped or r'\frac' in stripped)) or
+            (stripped.startswith('$') and stripped.endswith('$') and stripped.count('$') == 2 and len(stripped) > 2 and ('=' in stripped or r'\frac' in stripped)) or
             stripped.startswith('Growth Inhibition (%) =') or
             stripped.startswith('CI =') or
-            stripped.startswith('E = N - B - T') or
-            (r'\frac{' in stripped and ('=' in stripped or 'n' in stripped.lower())) or
+            stripped.startswith('E = N - T') or
             bool(re.match(r'^[nN]\s*=\s*\\frac', stripped))
         )
         if is_formula_line:
@@ -1029,7 +1095,7 @@ class DocxBuilder:
         leaked_markdown_tokens: List[str] = []
 
         digits_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
-        latex_leak_re = re.compile(r'\\(?:frac|sqrt|sum|prod|int|alpha|beta|gamma|sigma|Delta|pm|times|cdot|leq|geq|approx|neq)\b|\$\$')
+        latex_leak_re = re.compile(r'\\(?:frac|sqrt|sum|prod|int|alpha|beta|gamma|sigma|Delta|pm|times|cdot|leq|geq|approx|neq)\b|\$\$|(?<!\\)\$(?!\d)(?![\)\s])[^$\n\u0600-\u06FF]{1,80}\$')
         md_leak_re = re.compile(r'(?:\*\*[^*]+\*\*|^#{1,4}\s+|`[^`\n]+`)')
 
         for p in doc.paragraphs:
@@ -1048,7 +1114,7 @@ class DocxBuilder:
             if md_leak_re.search(p_text):
                 leaked_markdown_tokens.append(p_text[:60])
 
-            m_h1 = re.match(r'^([0-9]{1,2}|[۰-۹]{1,2})\.\s+', p_text)
+            m_h1 = re.match(r'^(?:بخش\s*)?([0-9]{1,2}|[۰-۹]{1,2})[\.\:\-]\s+', p_text)
             is_h1_size = ('w:sz w:val="28"' in p_xml or 'w:szCs w:val="28"' in p_xml or any(r.font.size and r.font.size.pt >= 13.5 for r in p.runs))
 
             if m_h1 and is_h1_size:

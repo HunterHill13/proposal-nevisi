@@ -79,10 +79,22 @@ class SchemaValidator:
                 errors.append(f"[{path}] Expected type '{expected_type}', got '{type(instance).__name__}' (value: {repr(instance)[:50]})")
                 return errors
 
-        # 2. Enum validation
+        # 2. Const & Enum validation
+        if "const" in schema:
+            if instance != schema["const"]:
+                errors.append(f"[{path}] Value {repr(instance)} does not equal const {repr(schema['const'])}")
         if "enum" in schema:
             if instance not in schema["enum"]:
                 errors.append(f"[{path}] Value {repr(instance)} is not one of allowed enum values: {schema['enum']}")
+
+        # 2.5 Combinators (anyOf, oneOf)
+        if "anyOf" in schema:
+            if not any(len(cls.validate(instance, sub, path)) == 0 for sub in schema["anyOf"]):
+                errors.append(f"[{path}] Value does not match anyOf schema options")
+        if "oneOf" in schema:
+            matches = sum(1 for sub in schema["oneOf"] if len(cls.validate(instance, sub, path)) == 0)
+            if matches != 1:
+                errors.append(f"[{path}] Value matched {matches} oneOf schema options (expected 1)")
 
         # 3. String constraints
         if isinstance(instance, str):
@@ -122,6 +134,8 @@ class SchemaValidator:
         if isinstance(instance, list):
             if "minItems" in schema and len(instance) < schema["minItems"]:
                 errors.append(f"[{path}] Array items count {len(instance)} is less than minItems {schema['minItems']}")
+            if "maxItems" in schema and len(instance) > schema["maxItems"]:
+                errors.append(f"[{path}] Array items count {len(instance)} exceeds maxItems {schema['maxItems']}")
             if "items" in schema and isinstance(schema["items"], dict):
                 for idx, item in enumerate(instance):
                     errors.extend(cls.validate(item, schema["items"], path=f"{path}[{idx}]"))

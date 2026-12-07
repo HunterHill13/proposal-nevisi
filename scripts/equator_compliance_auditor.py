@@ -141,8 +141,9 @@ class EquatorComplianceAuditor:
         if not archetype and classify_study_archetype is not None:
             archetype = classify_study_archetype(context or all_text, sections=sections)
 
+        meth_text = " ".join(str(sections.get(s, "")) for s in (13, 19, 20, 21, 23, 27)).lower()
         qpcr_keywords = ["qpcr", "real-time pcr", "rt-pcr", "بیان ژن", "پرایمر", "primer"]
-        has_qpcr = any(k in all_text for k in qpcr_keywords) or bool(re.search(r'\b(?:pcr|rna|mrna)\b', all_text))
+        has_qpcr = any(k in meth_text for k in qpcr_keywords) or bool(re.search(r'\b(?:pcr|rt-?qpcr)\b', meth_text))
         compound_keywords = ["عصاره", "دارو", "ترکیب", "تیمار", "غلظت", "ic50", "compound", "drug", "nanoparticle"]
         cell_keywords = ["کشت سلول", "رده سلولی", "cell culture", "in vitro", "برون‌تن", "cell line"]
         animal_patterns = [
@@ -150,6 +151,8 @@ class EquatorComplianceAuditor:
             r'\b(?:in\s+vivo|animal\s+model|animal\s+studies|mice|rats|murine|rodent)\b',
         ]
 
+        if archetype == "narrative_review":
+            return ["SANRA_2019"]
         if archetype == "scoping_review":
             return ["PRISMA_SCR_JBI"]
         if archetype == "usability":
@@ -358,7 +361,9 @@ class EquatorComplianceAuditor:
         full_text = f"{sections.get(5, '')} {sections.get(11, '')} {sections.get(13, '')} {sections.get(17, '')} {sections.get(19, '')} {sections.get(21, '')} {sections.get(27, '')}".lower()
 
         # 1. Purity Statement
-        has_purity = any(term in full_text for term in ["خلوص", "خلوص بالا", "purity", "%", "hplc", "استاندارد آنالیتیکال", "analytical grade", "سیگما"])
+        has_purity = bool(
+            re.search(r'(?:خلوص\s*(?:بالا|حداقل|بیش\s*از|آنالیتیکال|>=|>)?|[۰-۹0-9]+\s*(?:%|درصد)\s*(?:خلوص|purity)|purity\s*(?:of|>=|>|:)?\s*\d*\s*%?|analytical\s+grade|استاندارد\s+آنالیتیکال|\bhplc\b)', full_text, re.IGNORECASE)
+        )
         checks.append(GuidelineItemCheck(
             guideline="REAGENT_AUTH",
             criterion_fa="درج درجه خلوص مواد موثره و داروها (خلوص بالینی/آزمایشگاهی بالاتر از ۹۵٪)",
@@ -494,6 +499,37 @@ class EquatorComplianceAuditor:
         ]
 
     @classmethod
+    def audit_sanra_narrative_review(cls, sections: Dict[int, str]) -> List[GuidelineItemCheck]:
+        """Audits SANRA 2019 6-item narrative review quality standards."""
+        full_text = " ".join(str(v) for v in sections.values()).lower()
+        return [
+            GuidelineItemCheck(
+                guideline="SANRA_2019",
+                criterion_fa="توجیه ضرورت مرور روایتی و تبیین دقیق اهداف پژوهش (SANRA 1-2)",
+                criterion_en="Justification of Narrative Review Importance & Explicit Aims",
+                is_met=any(k in full_text for k in ["sanra", "مرور روایتی", "مرور روایی", "narrative review"]),
+                severity="CRITICAL",
+                remediation_fa="تصریح چارچوب SANRA 2019 و اهداف مرور روایتی در بخش‌های ۲، ۶ و ۱۴ الزامی است.",
+            ),
+            GuidelineItemCheck(
+                guideline="SANRA_2019",
+                criterion_fa="شفافیت راهبرد جستجو و معیارهای گزینش متون (SANRA 3)",
+                criterion_en="Description of Literature Search Strategy & Selection Criteria",
+                is_met=any(k in full_text for k in ["pubmed", "scopus", "web of science", "پابمد", "اسکوپوس", "راهبرد جستجو"]),
+                severity="CRITICAL",
+                remediation_fa="ذکر پایگاه‌های جستجو و معیارهای انتخاب متون در بخش‌های ۱۳، ۱۷ و ۱۸ الزامی است.",
+            ),
+            GuidelineItemCheck(
+                guideline="SANRA_2019",
+                criterion_fa="استناد دقیق، استدلال علمی و ارائه متوازن شواهد هم‌سو و متعارض (SANRA 4-6)",
+                criterion_en="Referencing, Scientific Reasoning & Balanced Evidence Presentation",
+                is_met=any(k in full_text for k in ["شواهد", "استناد", "ونکوور", "سنتز", "مقایسه"]),
+                severity="MAJOR",
+                remediation_fa="تقویت سنتز روایی متوازن شواهد موافق و متعارض در بخش‌های ۳ و ۲۳.",
+            ),
+        ]
+
+    @classmethod
     def audit_prisma_scr_review(cls, sections: Dict[int, str]) -> List[GuidelineItemCheck]:
         """Audits PRISMA-ScR and JBI scoping review / evidence synthesis standards."""
         full_text = " ".join(str(v) for v in sections.values()).lower()
@@ -591,6 +627,9 @@ class EquatorComplianceAuditor:
 
         if "STARD_2015" in guidelines:
             detailed_checks.extend(cls.audit_stard_diagnostic(sections))
+
+        if "SANRA_2019" in guidelines:
+            detailed_checks.extend(cls.audit_sanra_narrative_review(sections))
 
         if "PRISMA_SCR_JBI" in guidelines:
             detailed_checks.extend(cls.audit_prisma_scr_review(sections))

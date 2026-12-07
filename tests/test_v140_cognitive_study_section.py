@@ -87,7 +87,7 @@ class TestV140BiostatisticalValidator(unittest.TestCase):
 
 
 class TestV140SubagentManifests(unittest.TestCase):
-    """Verifies that all 7 Subagent definition markdown files are correctly configured."""
+    """Verifies that all 3 active agent manifests are correctly configured."""
 
     def setUp(self):
         # Dynamic search for agents directory across standalone package, workspace, and global config

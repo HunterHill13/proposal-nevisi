@@ -33,12 +33,12 @@ def verify_cross_section_glossary_and_terms(proposal_text: str) -> Dict[str, Any
     sec5 = sections.get(5, "")
     defined_acronyms: List[str] = []
     if sec5:
-        for m in re.finditer(r'\(([A-Z][A-Za-z0-9\-]{1,12})\)', sec5):
+        for m in re.finditer(r'\((?:[^()]{0,60};\s*)?([A-Za-z][A-Za-z0-9\-]{1,12})\)', sec5):
             acr = m.group(1)
             if acr not in defined_acronyms:
                 defined_acronyms.append(acr)
 
-    downstream_text = " ".join(sections.get(s, "") for s in (6, 13, 14, 23, 27))
+    downstream_text = " ".join(sections.get(s, "") for s in (2, 3, 4, 6, 9, 11, 13, 14, 22, 23, 26, 27))
     unused_defined_acronyms = [
         acr for acr in defined_acronyms
         if downstream_text.strip() and not re.search(rf'\b{re.escape(acr)}\b', downstream_text)

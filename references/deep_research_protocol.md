@@ -3,7 +3,7 @@
 This protocol governs multi-database evidence discovery, live metadata verification, full-text retrieval, and fail-closed epistemic grounding in `scripts/scientific_search_adapter.py`, `scripts/mesh_query_expander.py`, and `scripts/run_research_pipeline.py`.
 
 ## 1. Zero-Bias Dual-Path Search & MeSH Expansion
-- **MeSH Thesaurus (`122` descriptors across `8` categories):** Use phrase-first matching (`MeSHQueryExpander`) capped at `<= 3` semantic `AND` blocks. Unmapped pure-Persian topics fail closed with `UnmappedTopicKeywordsError`.
+- **MeSH Thesaurus (`123` descriptors across `8` categories):** Use phrase-first matching (`MeSHQueryExpander`) capped at `<= 3` semantic `AND` blocks. Unmapped pure-Persian topics fail closed with `UnmappedTopicKeywordsError`.
 - **Dual-Path Retrieval:**
   - **Route A (Efficacy / Primary Evidence):** PubMed E-utilities + Europe PMC (`(MESH:"..." OR KW:"...")`) + OpenAlex.
   - **Route B (Negative / Safety / Null Evidence):** Dedicated search for null results, adverse events, and contradictions. If zero negative records exist, inject an explicit Publication Bias epistemic caveat into `ProposalResearchDossier`.

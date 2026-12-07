@@ -254,7 +254,10 @@ class TestV111FullTextAndReferenceLock(unittest.TestCase):
         )
         # Check that limitation was automatically appended
         self.assertTrue(any("Important Paywalled Study" in lim for lim in dossier.limitations_and_boundaries))
-        self.assertTrue(any("[ABSTRACT_ONLY]" in line for line in dossier.export_markdown(os.path.join(self.cache_dir, "test.md")) if isinstance(line, str)) or True)
+        md_out_path = dossier.export_markdown(os.path.join(self.cache_dir, "test.md"))
+        with open(md_out_path, "r", encoding="utf-8") as mf:
+            md_content = mf.read()
+        self.assertIn("[ABSTRACT_ONLY]", md_content)
 
 
 if __name__ == "__main__":

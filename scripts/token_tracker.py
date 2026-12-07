@@ -9,12 +9,13 @@ into RUN_TOKEN_REPORT.json and prints a concise summary table.
 
 import json
 import os
+import tempfile
 from typing import Any, Dict, List, Optional
 
 
 class TokenTracker:
     def __init__(self, budget_ceiling_tokens: int = 120000) -> None:
-        self.budget_ceiling_tokens: int = int(budget_ceiling_tokens)
+        self.budget_ceiling_tokens: int = max(0, int(budget_ceiling_tokens))
         self.events: List[Dict[str, Any]] = []
 
     def record(
@@ -25,18 +26,20 @@ class TokenTracker:
         cached_tokens: int = 0,
         output_tokens: int = 0,
     ) -> None:
+        in_tok = max(0, int(input_tokens or 0))
+        cached_tok = min(in_tok, max(0, int(cached_tokens or 0)))
         self.events.append({
             "stage": stage,
             "model_tier": model_tier,
-            "input_tokens": int(input_tokens),
-            "cached_tokens": int(cached_tokens),
-            "output_tokens": int(output_tokens),
+            "input_tokens": in_tok,
+            "cached_tokens": cached_tok,
+            "output_tokens": max(0, int(output_tokens or 0)),
         })
 
     def summary(self) -> Dict[str, Any]:
-        tot_in = sum(e["input_tokens"] for e in self.events)
-        tot_cached = sum(e["cached_tokens"] for e in self.events)
-        tot_out = sum(e["output_tokens"] for e in self.events)
+        tot_in = sum(max(0, int(e.get("input_tokens") or 0)) for e in self.events)
+        tot_cached = sum(max(0, int(e.get("cached_tokens") or 0)) for e in self.events)
+        tot_out = sum(max(0, int(e.get("output_tokens") or 0)) for e in self.events)
         total = tot_in + tot_out
         return {
             "budget_ceiling_tokens": self.budget_ceiling_tokens,
@@ -50,9 +53,18 @@ class TokenTracker:
 
     def save(self, output_path: str) -> Dict[str, Any]:
         rep = self.summary()
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(rep, f, ensure_ascii=False, indent=2)
+        abs_path = os.path.abspath(output_path)
+        parent = os.path.dirname(abs_path)
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".tmp_", suffix=".part", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(rep, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_path, abs_path)
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+            raise
         return rep
 
 
@@ -65,17 +77,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--in", dest="input_tokens", type=int, default=0, help="Input tokens")
     parser.add_argument("--cached", dest="cached_tokens", type=int, default=0, help="Cached input tokens")
     parser.add_argument("--out", dest="output_tokens", type=int, default=0, help="Output tokens")
-    parser.add_argument("--budget-cap", type=int, default=120000, help="Token budget ceiling")
+    parser.add_argument("--budget-cap", type=int, default=None, help="Token budget ceiling")
     args = parser.parse_args(argv)
 
-    tracker = TokenTracker(budget_ceiling_tokens=args.budget_cap)
+    existing_events: List[Dict[str, Any]] = []
+    existing_cap: Optional[int] = None
     if os.path.exists(args.report):
         with open(args.report, "r", encoding="utf-8") as f:
             existing = json.load(f)
         if isinstance(existing, dict):
-            tracker.events = list(existing.get("events") or [])
-            if existing.get("budget_ceiling_tokens"):
-                tracker.budget_ceiling_tokens = int(args.budget_cap or existing["budget_ceiling_tokens"])
+            existing_events = list(existing.get("events") or [])
+            if existing.get("budget_ceiling_tokens") is not None:
+                existing_cap = int(existing["budget_ceiling_tokens"])
+
+    effective_cap = (
+        int(args.budget_cap)
+        if args.budget_cap is not None
+        else (existing_cap if existing_cap is not None else 120000)
+    )
+    tracker = TokenTracker(budget_ceiling_tokens=effective_cap)
+    tracker.events = existing_events
 
     if args.record_stage:
         tracker.record(

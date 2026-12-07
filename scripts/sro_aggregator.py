@@ -28,24 +28,26 @@ APPROVAL_SCORE_THRESHOLD: float = 2.0
 _SEV_RANK: Dict[str, int] = {"Blocker": 3, "Major": 2, "Minor": 1}
 
 
-def _coerce_sec(val: Any) -> int:
-    """Safely coerce section identifiers (int, '14', '22-23', None, 'ALL') to 0..28."""
+def _extract_all_secs(val: Any) -> List[int]:
+    """Extracts one or more section IDs from int, '22-23', or 'ALL'."""
     if val is None or isinstance(val, bool):
-        return 0
+        return [0]
     if isinstance(val, int):
-        return val if 0 <= val <= 28 else 0
+        return [val] if 0 <= val <= 28 else [0]
     s = normalize_digits_to_ascii(str(val)).strip()
     if not s or s.upper() == "ALL":
-        return 0
-    if s.isdigit():
-        n = int(s)
-        return n if 0 <= n <= 28 else 0
-    # Ranged strings like "22-23" or "Sec 14"
-    for m in re.finditer(r"\d+", s):
-        n = int(m.group(0))
-        if 1 <= n <= 28:
-            return n
-    return 0
+        return [0]
+    m_range = re.match(r"^(\d+)\s*[-–]\s*(\d+)$", s)
+    if m_range:
+        a, b = int(m_range.group(1)), int(m_range.group(2))
+        if 1 <= a <= b <= 28:
+            return list(range(a, b + 1))
+    nums = [int(m.group(0)) for m in re.finditer(r"\d+", s) if 1 <= int(m.group(0)) <= 28]
+    return nums if nums else [0]
+
+
+def _coerce_sec(val: Any) -> int:
+    return _extract_all_secs(val)[0]
 
 
 def _normalize_sev(val: Any) -> str:
@@ -64,19 +66,46 @@ def _defect_fingerprint(d: Dict[str, Any]) -> str:
     return re.sub(r"\s+", " ", raw)[:120]
 
 
+def should_skip_critic_on_delta(
+    prev_critic_report: Optional[Dict[str, Any]],
+    sections_to_patch: List[Any],
+    critic_sections: set,
+) -> bool:
+    """
+    Delta Re-Critique Gate: returns True when a critic already scored <= 2.0
+    with 0 Blockers in the prior round AND none of its monitored sections were patched.
+    """
+    if not isinstance(prev_critic_report, dict):
+        return False
+    score = prev_critic_report.get("score")
+    if not isinstance(score, (int, float)) or isinstance(score, bool) or score > APPROVAL_SCORE_THRESHOLD:
+        return False
+    defects = prev_critic_report.get("defects") or []
+    if any(_normalize_sev(d.get("sev")) == "Blocker" or _coerce_sec(d.get("sec", 0)) == 0 for d in defects):
+        return False
+    patched_strs = {str(s) for s in (sections_to_patch or [])}
+    monitored_strs = {str(s) for s in (critic_sections or set())}
+    return patched_strs.isdisjoint(monitored_strs)
+
+
 def aggregate_study_section(
     critic_reports: Sequence[Dict[str, Any]],
     deterministic_gate_report: Optional[Dict[str, Any]] = None,
     current_round: int = 1,
     output_path: Optional[str] = None,
     deterministic_only: bool = False,
+    min_critics: int = 1,
 ) -> Dict[str, Any]:
     """Aggregates critic + deterministic gate defects with 0 LLM tokens (fail-closed)."""
     defect_index: Dict[Tuple[int, str, str], int] = {}
     merged_defects: List[Dict[str, Any]] = []
 
+    expanded_patch_secs: set = set()
+
     def _add_defect(d: Dict[str, Any]) -> None:
-        sec = _coerce_sec(d.get("sec", 0))
+        raw_secs = _extract_all_secs(d.get("sec", 0))
+        expanded_patch_secs.update(s for s in raw_secs if s > 0)
+        sec = raw_secs[0]
         code = str(d.get("code", "UNKNOWN"))
         sev = _normalize_sev(d.get("sev", "Major"))
         fp = _defect_fingerprint(d)
@@ -102,15 +131,28 @@ def aggregate_study_section(
             _add_defect(d)
 
     scores: List[float] = []
+    out_of_range_score = False
     for rep in critic_reports:
-        if isinstance(rep.get("score"), (int, float)) and not isinstance(rep.get("score"), bool):
-            scores.append(float(rep["score"]))
+        sc = rep.get("score")
+        if isinstance(sc, (int, float)) and not isinstance(sc, bool):
+            f_sc = float(sc)
+            if f_sc < 1.0 or f_sc > 9.0:
+                out_of_range_score = True
+                f_sc = min(9.0, max(1.0, f_sc))
+            scores.append(f_sc)
         for d in rep.get("defects", []):
             _add_defect(d)
 
     blocker_count = sum(1 for d in merged_defects if d["sev"] == "Blocker")
-    sections_to_patch = sorted({d["sec"] for d in merged_defects if d["sec"] > 0})
+    det_major_count = sum(
+        1 for d in (deterministic_gate_report or {}).get("defects", [])
+        if _normalize_sev(d.get("sev", "Major")) == "Major"
+    )
+    global_defects_present = any(d["sec"] == 0 for d in merged_defects)
+    sections_to_patch = sorted(expanded_patch_secs)
 
+    missing_critic_score = len(scores) < len(critic_reports)
+    insufficient_critics = (not deterministic_only) and (len(scores) < min_critics)
     if deterministic_only:
         weighted_score: Optional[float] = round(sum(scores) / len(scores), 2) if scores else None
         approved = False
@@ -119,14 +161,18 @@ def aggregate_study_section(
             if blocker_count == 0
             else "DETERMINISTIC_GATE_FAILED"
         )
-    elif not scores:
-        weighted_score = None
+    elif not scores or missing_critic_score or insufficient_critics:
+        weighted_score = round(sum(scores) / len(scores), 2) if scores else None
         approved = False
         stop_reason = "CRITICS_PENDING_OR_MISSING"
+    elif out_of_range_score:
+        weighted_score = round(max(scores), 2)
+        approved = False
+        stop_reason = "MAX_REVISION_ROUNDS_REACHED" if current_round >= MAX_REVISION_ROUNDS else "REVISION_REQUIRED"
     else:
-        base_score = sum(scores) / len(scores)
-        weighted_score = round(max(base_score, 2.5 if blocker_count > 0 else base_score), 2)
-        approved = (weighted_score <= APPROVAL_SCORE_THRESHOLD) and (blocker_count == 0)
+        base_score = (sum(scores) / len(scores)) + (0.3 * det_major_count)
+        weighted_score = round(min(9.0, max(base_score, 2.5 if blocker_count > 0 else base_score)), 2)
+        approved = (weighted_score <= APPROVAL_SCORE_THRESHOLD) and (max(scores) <= 2.5) and (blocker_count == 0)
         cap_reached = (current_round >= MAX_REVISION_ROUNDS) and not approved
         stop_reason = (
             "APPROVED_FUNDABLE"
@@ -143,6 +189,7 @@ def aggregate_study_section(
         "blocker_count": blocker_count,
         "approved": approved,
         "stop_reason": stop_reason,
+        "global_defects_present": global_defects_present,
         "sections_to_patch": sections_to_patch,
         "defects": merged_defects,
     }
@@ -159,17 +206,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--critics", nargs="*", default=[], help="Paths to Layer-2 critic JSON reports")
     parser.add_argument("--gate", default="", help="Path to DETERMINISTIC_GATE_REPORT.json")
     parser.add_argument("--round", type=int, default=1, help="Current revision round (1 or 2)")
+    parser.add_argument("--min-critics", type=int, default=2, help="Minimum critic reports required for approval")
     parser.add_argument("--output", required=True, help="Output path for REVISION_PATCH_PLAN.json")
     args = parser.parse_args(argv)
 
     critic_reports: List[Dict[str, Any]] = []
     for cp in args.critics:
-        if cp and os.path.exists(cp):
-            with open(cp, "r", encoding="utf-8") as f:
-                critic_reports.append(json.load(f))
+        if not cp:
+            continue
+        if not os.path.exists(cp):
+            print(json.dumps({"error": f"MISSING_CRITIC_FILE: {cp}"}, ensure_ascii=False))
+            return 2
+        with open(cp, "r", encoding="utf-8") as f:
+            critic_reports.append(json.load(f))
 
     gate_rep: Optional[Dict[str, Any]] = None
-    if args.gate and os.path.exists(args.gate):
+    if args.gate:
+        if not os.path.exists(args.gate):
+            print(json.dumps({"error": f"MISSING_GATE_FILE: {args.gate}"}, ensure_ascii=False))
+            return 2
         with open(args.gate, "r", encoding="utf-8") as f:
             gate_rep = json.load(f)
 
@@ -177,6 +232,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         critic_reports,
         deterministic_gate_report=gate_rep,
         current_round=args.round,
+        min_critics=args.min_critics,
         output_path=args.output,
         deterministic_only=(len(critic_reports) == 0),
     )

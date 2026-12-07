@@ -137,14 +137,25 @@ class PersianMedicalTypographyLinter:
         # Protect English standards (CONSORT 2010), Latin author-year citations (Bray et al., 2024), numeric units, and equations
         current_text = re.sub(r'\b(?:CONSORT|PRISMA|STROBE|QUADAS|ARRIVE|SYRCLE|SPIRIT|STARD|GRADE)\s*[-–]?\s*\d{0,4}\b', _protect, current_text, flags=re.IGNORECASE)
         current_text = re.sub(r'\b[A-Z][A-Za-z\-]+(?:\s+et\s+al\.?)?,?\s*\(?(?:19|20)\d{2}\)?', _protect, current_text)
-        current_text = re.sub(r'\b\d+(?:\.\d+)?\s*(?:uM|µM|nM|mM|mg/kg|mg/ml|μg/mL|ng/mL|%|Gy|Hz)\b', _protect, current_text, flags=re.IGNORECASE)
-        current_text = re.sub(r'\b[pznr]\s*[=<>≤≥]\s*\d+(?:\.\d+)?', _protect, current_text, flags=re.IGNORECASE)
+        current_text = re.sub(r'\b\d+(?:\.\d+)?\s*(?:(?:uM|µM|nM|mM|mg/kg|mg/ml|μg/mL|ng/mL|mg/dL|mmol/L|Gy|Hz)\b|%)', _protect, current_text, flags=re.IGNORECASE)
+        current_text = re.sub(
+            r'\b(?:p|z|n|r|t|F|E|B|T|df|OR|AOR|HR|RR|IRR|CI|IC50|EC50|LD50|AUC|ROC|SD|SE|SEM|IQR|CV|CVI|CVR|ICC|SUS|DEFF|MOI)\s*(?:[=<>≤≥:]|±)\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?',
+            _protect,
+            current_text,
+            flags=re.IGNORECASE,
+        )
         # Protect Citation brackets e.g. [1], [2, 3], [1-4]
         current_text = re.sub(r'\[\d+(?:[\s,\-–]+\d+)*\]', _protect, current_text)
         # Protect PMIDs
         current_text = re.sub(r'PMID:\s*\d+', _protect, current_text)
         # Protect English text and mathematical notation inside parentheses e.g. (Apoptosis), (p < 0.05), (CI = 0.45)
         current_text = re.sub(r'\([A-Za-z0-9_\-\s,\./%α-ωΑ-Ω→⇌⇄<>=\+\^±]+\)', _protect, current_text)
+        # Protect software names & version strings (e.g. SPSS 27, GraphPad Prism 9.5, v14.3.9) from Persian digit localization
+        current_text = re.sub(
+            r'\b(?:v\d+(?:\.\d+)+|(?:SPSS|GraphPad\s+Prism|Stata|RevMan|CompuSyn|R)\s+v?\d+(?:\.\d+)*)\b',
+            _protect,
+            current_text,
+        )
 
         # Snapshot/restore seen_medical_terms so lint() is stateless across independent calls
         prior_seen = set(self.seen_medical_terms)
@@ -271,7 +282,7 @@ def lint_section11_variable_table(proposal_text: str) -> Dict[str, Any]:
     unit_indices: List[int] = []
     for idx, hdr in enumerate(headers):
         h_low = hdr.lower()
-        if any(k in h_low for k in ("ماهیت", "نوع داده", "data type", "data nature")):
+        if any(k in h_low for k in ("ماهیت", "نوع داده", "نوع متغیر", "data type", "data nature")) or h_low.strip() == "نوع":
             nature_idx = idx
         if any(k in h_low for k in ("گزارش", "واحد", "مقیاس", "اندازه‌گیری", "اندازه گیری", "unit", "reporting", "scale", "metric")):
             unit_indices.append(idx)
@@ -279,7 +290,16 @@ def lint_section11_variable_table(proposal_text: str) -> Dict[str, Any]:
     if nature_idx is None or not unit_indices:
         return {"is_consistent": True, "violations_count": 0, "violations": []}
 
-    defined_acronyms = set(re.findall(r'\(([A-Z][A-Za-z0-9\-]{1,10})\)', sec5 + "\n" + sec11))
+    sec1_to_11 = "\n".join(sections.get(i, "") for i in range(1, 12))
+    _ext_standard = {
+        "TNF", "BMI", "QALY", "DALY", "ICER", "CTP", "CKD", "AKI",
+        "NSCLC", "T2DM", "ICU", "MRI", "CT",
+    }
+    defined_acronyms = (
+        set(re.findall(r'(?:\(|,\s*|:\s*)([A-Z][A-Za-z0-9\-]{1,10})\)', sec1_to_11))
+        | set(re.findall(r'(?:\*\*|\b)([A-Z][A-Za-z0-9\-]{1,10})(?:\*\*)?\s*(?::|—|–)', sec1_to_11))
+        | _ext_standard
+    )
 
     violations: List[Dict[str, Any]] = []
     for row_ln in lines[2:]:

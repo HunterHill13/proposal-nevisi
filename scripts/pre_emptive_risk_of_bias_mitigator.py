@@ -79,8 +79,12 @@ class PreEmptiveRiskOfBiasMitigator:
         from core_policies import parse_proposal_sections
         sections_map = parse_proposal_sections(proposal_input)
 
-        # Fallback for 14-section legacy proposals
-        if sections_map and max(sections_map.keys()) <= 14:
+        # Fallback for 14-section legacy proposals (only when genuinely 14-section format)
+        is_genuine_14 = isinstance(proposal_input, str) and bool(
+            re.search(r'(?:^|\n)###\s*13-\d+', proposal_input)
+            or re.search(r'(?:^|\n)##?\s*(?:14|۱۴)[\.\-:]?\s*(?:منابع|فهرست\s*منابع|references)', proposal_input, re.IGNORECASE)
+        )
+        if sections_map and max(sections_map.keys()) <= 14 and is_genuine_14:
             s13 = sections_map.get(13, "")
             for sec_idx in range(15, 28):
                 if sec_idx not in sections_map:
@@ -870,12 +874,12 @@ class BaselinePaperQualityAuditor:
         )
 
         # D1: Randomization / Intervention Characterization
-        has_rand = any(k in full_text for k in ["random", "randomized", "randomly", "تصادفی"])
-        d1_risk = "LOW_RISK" if has_rand else ("LOW_RISK" if (has_biomed_substance and paper.get("verified")) else "UNCLEAR_RISK")
-        if has_rand:
-            d1_risk = "LOW_RISK"
-        elif not has_rand and not paper.get("verified"):
-            d1_risk = "UNCLEAR_RISK"
+        has_rand = any(k in full_text for k in ["random", "randomized", "randomised", "randomly", "تصادفی"])
+        has_intervention_detail = any(
+            k in full_text
+            for k in ["mg/kg", "μm", "ug/ml", "dosage", "regimen", "placebo", "allocation", "dose-dependent", "protocol"]
+        )
+        d1_risk = "LOW_RISK" if (has_rand or (has_intervention_detail and paper.get("verified"))) else "UNCLEAR_RISK"
 
         # D2: Blinding / Model Characterization
         has_blind = any(k in full_text for k in ["blind", "blinded", "masked", "double-blind", "کورسازی", "کور"])
@@ -983,8 +987,8 @@ class BaselinePaperQualityAuditor:
             badge_map = {
                 "LOW_RISK": "🟢 معتبر (Cat 1)",
                 "SOME_CONCERNS": "🟡 معتبر مشروط (Cat 2)",
-                "UNCLEAR_RISK": "🟢 استاندارد نمایه (Cat 1)",
-                "HIGH_RISK": "🟡 معتبر مشروط (Cat 2)"
+                "UNCLEAR_RISK": "⚪ گزارش‌نشده در چکیده",
+                "HIGH_RISK": "🔴 نامعتبر / پرریسک (Cat 3)"
             }
             header = (
                 "| ردیف | مرجع و شناسه استناد | خلوص و شناسنامه مداخله (D1) | اصالت و سلامت مدل (D2) | کنترل‌ها و دقت کمی (D3) | تکرارپذیری و جامعیت (D4) | سطح اعتبار کیفی ToxRTool |\n"

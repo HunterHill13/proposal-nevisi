@@ -122,8 +122,11 @@ class GenericStudyRelationshipEngine:
                 "rationale": f"Study {study_a.get('study_id')} provides toxicological/safety baseline for {study_b.get('study_id')}"
             })
 
-        # 7. Replication and Support
-        if same_model and same_agent and same_outcome:
+        # 7. Replication and Support (only when findings are concordant, not contradictory)
+        dir_a = str(study_a.get("effect_direction", "")).upper().strip()
+        dir_b = str(study_b.get("effect_direction", "")).upper().strip()
+        is_concordant = (dir_a == dir_b) or (dir_a in ("POSITIVE", "INCREASE", "EFFECTIVE") and dir_b in ("POSITIVE", "INCREASE", "EFFECTIVE"))
+        if same_model and same_agent and same_outcome and is_concordant:
             diff_dose = study_a.get("dose_concentration_range") != study_b.get("dose_concentration_range")
             if not diff_dose and study_a.get("year", 0) != study_b.get("year", 0):
                 edges.append({

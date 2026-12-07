@@ -253,9 +253,10 @@ class GenericSearchPlanner:
         facets["LAYER_C_MECHANISTIC_EVIDENCE"] = []
         for mech in self.model.hypothesized_mechanisms:
             p_name = mech.pathway_name
-            targets = " OR ".join([f'"{t}"' for t in mech.target_molecules])
+            targets = " OR ".join([f'"{t}"' for t in (mech.target_molecules or []) if t])
+            mech_clause = f'("{p_name}" OR {targets})' if targets else f'"{p_name}"'
             facets["LAYER_C_MECHANISTIC_EVIDENCE"].append(
-                f'("{primary_agent}" AND ("{p_name}" OR {targets}) AND ("signaling" OR "pathway" OR "phosphorylation" OR "cleavage" OR "modulation"))'
+                f'("{primary_agent}" AND {mech_clause} AND ("signaling" OR "pathway" OR "phosphorylation" OR "cleavage" OR "modulation"))'
             )
 
         # Layer D: Model Evidence Queries
@@ -293,21 +294,21 @@ class GenericSearchPlanner:
             )
 
         # Layer I: Methodological Evidence Queries
-        outcomes = [o.name for o in self.model.primary_outcomes]
-        outcome_str = " OR ".join([f'"{o}"' for o in outcomes])
+        outcomes = [o.name for o in self.model.primary_outcomes if getattr(o, "name", "")]
+        outcome_clause = f' AND ({" OR ".join([f"{chr(34)}{o}{chr(34)}" for o in outcomes])})' if outcomes else ""
         facets["LAYER_I_METHODOLOGICAL_EVIDENCE"] = [
-            f'("{system}" AND ({outcome_str}) AND ("assay validation" OR "reproducibility" OR "protocol" OR "standardization"))'
+            f'("{system}"{outcome_clause} AND ("assay validation" OR "reproducibility" OR "protocol" OR "standardization"))'
         ]
 
         # Layer J: Alternative Explanation Queries
         facets["LAYER_J_ALTERNATIVE_EXPLANATION"] = [
-            f'("{cond_en}" AND ({outcome_str}) AND ("alternative pathway" OR "compensatory mechanism" OR "off-target mediated" OR "spontaneous remission" OR "bystander effect"))',
+            f'("{cond_en}"{outcome_clause} AND ("alternative pathway" OR "compensatory mechanism" OR "off-target mediated" OR "spontaneous remission" OR "bystander effect"))',
             f'("{primary_agent}" AND ("non-specific cytotoxicity" OR "optical artifact" OR "vehicle interference" OR "aggregation artifact"))'
         ]
 
         # Layer K: Confounder Search Queries
         facets["LAYER_K_CONFOUNDER_SEARCH"] = [
-            f'("{cond_en}" AND ({outcome_str}) AND ("confounding factor" OR "covariate effect" OR "baseline imbalance" OR "batch effect" OR "passage effect"))',
+            f'("{cond_en}"{outcome_clause} AND ("confounding factor" OR "covariate effect" OR "baseline imbalance" OR "batch effect" OR "passage effect"))',
             f'("{system}" AND ("culture variation" OR "phenotypic drift" OR "mycoplasma artifact" OR "heterogeneity"))'
         ]
 
@@ -718,9 +719,11 @@ class GenericSearchPlanner:
             elif "MECHANIS" in stream:
                 pathways = decomp["mechanistic_facets"]["pathways"]
                 if isinstance(pathways, str):
-                    p_term = pathways.strip() or "pathway"
+                    p_cand = pathways.strip()
+                    p_term = "pathway" if (not p_cand or p_cand.upper() in {"NOT_APPLICABLE", "N/A", "NONE"}) else p_cand
                 else:
-                    p_term = pathways[0] if pathways else "pathway"
+                    p_cand = str(pathways[0]).strip() if pathways else ""
+                    p_term = "pathway" if (not p_cand or p_cand.upper() in {"NOT_APPLICABLE", "N/A", "NONE"}) else p_cand
                 adaptive_queries.append(f'("{primary_agent}" AND "{p_term}" AND ("molecular mechanism" OR "target phosphorylation" OR "cascade"))')
             elif "REPLICATION" in stream:
                 adaptive_queries.append(f'("{primary_agent}" AND "{cond_term}" AND ("replication study" OR "multicenter validation" OR "reproducibility"))')
@@ -848,7 +851,7 @@ class GenericSearchPlanner:
             "exclusion_reasons": exclusion_reasons or {},
             "execution_status": execution_status,
             "filters": filters or {"language": ["English", "Persian"], "species": "all"},
-            "timestamp": timestamp or "2026-10-04T00:00:00Z",
+            "timestamp": timestamp or __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "is_reproducible": True
         }
 
@@ -975,7 +978,32 @@ class GenericSearchPlanner:
                 "DIRECT_CLINICAL_EFFICACY", "COMPARATOR_CONTROL",
                 "ADVERSE_EVENTS_SAFETY", "RANDOMIZATION_BLINDING",
                 "NEGATIVE_NULL_EVIDENCE", "SUBGROUP_HETEROGENEITY"
-            ]
+            ],
+            "CLINICAL_TRIAL": [
+                "DIRECT_CLINICAL_EFFICACY", "COMPARATOR_CONTROL",
+                "ADVERSE_EVENTS_SAFETY", "RANDOMIZATION_BLINDING",
+                "NEGATIVE_NULL_EVIDENCE", "SUBGROUP_HETEROGENEITY"
+            ],
+            "HEALTH_SYSTEMS_AND_HEALTH_POLICY": [
+                "HEALTH_EXPENDITURE_BURDEN", "POLICY_COVERAGE",
+                "EQUITY_INEQUALITY", "NEGATIVE_NULL_EVIDENCE"
+            ],
+            "EPIDEMIOLOGICAL_OBSERVATIONAL": [
+                "PREVALENCE_INCIDENCE", "RISK_FACTORS_CONFOUNDING",
+                "COHORT_ASSOCIATION", "NEGATIVE_NULL_EVIDENCE"
+            ],
+            "SCOPING_REVIEW": [
+                "PCC_POPULATION_CONCEPT_CONTEXT", "EVIDENCE_MAPPING",
+                "KNOWLEDGE_GAPS", "NEGATIVE_NULL_EVIDENCE"
+            ],
+            "NARRATIVE_REVIEW": [
+                "THEMATIC_SYNTHESIS", "KEY_CONCEPTUAL_PAPERS",
+                "CONCORDANCE_VS_DISCORDANCE", "NEGATIVE_NULL_EVIDENCE"
+            ],
+            "USABILITY_AND_DIGITAL_HEALTH": [
+                "HEURISTIC_EVALUATION", "SUS_BENCHMARKING",
+                "WORKFLOW_BARRIERS", "NEGATIVE_NULL_EVIDENCE"
+            ],
         }
         return FRAMEWORK_STREAMS.get(framework, [
             "DIRECT_EVIDENCE", "COMPONENT_EVIDENCE", "MECHANISTIC_EVIDENCE",
@@ -1316,7 +1344,10 @@ class MeSHMapper:
         "hypertension": ["Hypertension"],
         "stroke": ["Stroke", "Brain Ischemia"],
         "myocardial infarction": ["Myocardial Infarction"],
-        "diabetes": ["Diabetes Mellitus", "Diabetes Mellitus, Type 2"],
+        "diabetes": ["Diabetes Mellitus"],
+        "type 2 diabetes": ["Diabetes Mellitus, Type 2"],
+        "type 1 diabetes": ["Diabetes Mellitus, Type 1"],
+        "gestational diabetes": ["Diabetes, Gestational"],
         "obesity": ["Obesity"],
         "asthma": ["Asthma"],
         "copd": ["Pulmonary Disease, Chronic Obstructive"],
@@ -1617,7 +1648,7 @@ class QueryFamilySearchPlanner:
             families["HISTORICAL_FOUNDATIONAL"] = {
                 "search_family": "HISTORICAL_FOUNDATIONAL",
                 "rationale": "Surfaces landmark theoretical foundations and origin papers",
-                "query": f'"{primary_name}" OR "{cond_name}" AND ("seminal" OR "pioneer" OR "first demonstration" OR "classical")',
+                "query": f'("{primary_name}" OR "{cond_name}") AND ("seminal" OR "pioneer" OR "first demonstration" OR "classical")',
                 "database": "Crossref",
                 "filters": {"sort": "relevance"}
             }
@@ -1671,7 +1702,7 @@ class QueryFamilySearchPlanner:
             families["ALTERNATIVE_SPELLING_HYPHENATION"] = {
                 "search_family": "ALTERNATIVE_SPELLING_HYPHENATION",
                 "rationale": "Recovers literature with hyphenated or non-hyphenated spelling variants",
-                "query": f'{alt_q} AND "{cond_name}"',
+                "query": f'({alt_q}) AND "{cond_name}"',
                 "database": "Europe PMC",
                 "filters": {}
             }

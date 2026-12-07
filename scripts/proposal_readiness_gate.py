@@ -341,12 +341,15 @@ class ProposalReadinessGate:
         exp_unit = ctx.get("experimental_unit")
 
         if strict_mode:
-            if bio_reps is None:
-                missing_inputs.append("biological_replicates")
-                errors.append("PROPOSAL_DEFECT: تعداد تکرارهای بیولوژیک مستقل (biological_replicates) مشخص نشده است.")
-            if exp_unit is None:
-                missing_inputs.append("experimental_unit")
-                errors.append("PROPOSAL_DEFECT: واحد آزمایشی مستقل (experimental_unit) تعریف نشده است (REPLICATION_STRUCTURE_UNDEFINED).")
+            from core_policies import classify_study_archetype
+            _arch_rg = classify_study_archetype(ctx)
+            if _arch_rg in ("in_vitro", "in_vivo"):
+                if bio_reps is None:
+                    missing_inputs.append("biological_replicates")
+                    errors.append("PROPOSAL_DEFECT: تعداد تکرارهای بیولوژیک مستقل (biological_replicates) مشخص نشده است.")
+                if exp_unit is None:
+                    missing_inputs.append("experimental_unit")
+                    errors.append("PROPOSAL_DEFECT: واحد آزمایشی مستقل (experimental_unit) تعریف نشده است (REPLICATION_STRUCTURE_UNDEFINED).")
 
         # Evaluate sample size inputs through MethodologyCompletenessGate if parameters provided
         if exp_unit or bio_reps is not None or strict_mode:
@@ -420,7 +423,7 @@ class ProposalReadinessGate:
 
             # Check Abstract-Only Quota & Passage Grounding
             has_tier_tags = any("tier" in r or "has_full_text" in r for r in refs_to_verify)
-            if strict_mode or has_tier_tags or len(refs_to_verify) > 0:
+            if strict_mode or has_tier_tags:
                 quota_audit = FullTextRetrievalEngine.apply_abstract_quota(
                     refs_to_verify,
                     max_abstract_ratio=0.15,

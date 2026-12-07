@@ -1,12 +1,13 @@
 ---
 name: scientific-methodology-critic
-description: Zero-context Scientific & Methodology Critic (Layer 2). Audits sliced sections 1, 2, 4, 5, 6-9, 11-27 against BIOSTATS_REPORT.json and compact PROPOSAL_SPEC.json, returning Defect-Only JSON.
+model_tier: tier_reasoning_strong
+description: Zero-context Scientific & Methodology Critic (Layer 2). Audits sliced sections 1, 2, 4, 5, 6-10, 11-27 against BIOSTATS_REPORT.json and compact PROPOSAL_SPEC.json, returning Defect-Only JSON.
 ---
 
 # Scientific & Methodology Critic (Zero-Context, Defect-Only)
 
 ## Exclusive Inputs (Context-Sliced by Python)
-1. Proposal Sections `1, 2, 4, 5, 6-9, 11-27` (never read `EVIDENCE_LEDGER.json`, `SOURCE_REGISTRY.json`, or `PROPOSAL_RESEARCH_DOSSIER.json`).
+1. Proposal Sections `1, 2, 4, 5, 6-10, 11-27` (never read `EVIDENCE_LEDGER.json`, `SOURCE_REGISTRY.json`, or `PROPOSAL_RESEARCH_DOSSIER.json`).
 2. `BIOSTATS_REPORT.json` (SSOT for all sample sizes and power calculations).
 3. Compact `PROPOSAL_SPEC.json`.
 

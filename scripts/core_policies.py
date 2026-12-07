@@ -615,6 +615,7 @@ STUDY_DESIGN_ROB_TOOL_MAP: Dict[str, str] = {
     "DIAGNOSTIC_ACCURACY_STUDY": "QUADAS_2",
     "SYSTEMATIC_REVIEW_META_ANALYSIS": "AMSTAR_2",
     "SCOPING_REVIEW_EVIDENCE_SYNTHESIS": "PRISMA_SCR_JBI_NO_MANDATORY_ROB",
+    "NARRATIVE_REVIEW_SANRA": "SANRA_2019",
     "USABILITY_DIGITAL_HEALTH": "NIELSEN_LANDAUER_AND_SUS",
     "METHODOLOGICAL_LANDMARK": "METHOD_VALIDATION_STANDARDS"
 }
@@ -1438,83 +1439,100 @@ def classify_study_archetype(
     if not parsed_secs and isinstance(text_or_context, str) and "##" in text_or_context:
         parsed_secs = parse_proposal_sections(text_or_context)
 
-    for sec_idx in (14, 22, 1, 13, 15, 11, 23, 27):
-        if parsed_secs.get(sec_idx):
-            probe_chunks.append(parsed_secs[sec_idx])
+    def _classify_chunk_text(raw_chunk: str) -> str:
+        combined = raw_chunk.lower()
+        if not combined.strip():
+            return "unknown"
 
-    combined = " ".join(probe_chunks).lower()
-    if not combined.strip():
+        # Strip explicit anti-in-vitro disclaimer sentences so negative disclaimers do not trigger in_vitro
+        sanitized_for_in_vitro = re.sub(
+            r"(?:فاقد|بدون|عدم\s+استفاده\s+از|عدم\s+لزوم)\s+[^\n\.]*(?:کشت\s+سلول|برون‌تن|in\s+vitro|آزمایشگاهی)",
+            " ",
+            combined,
+        )
+
+        is_scoping = bool(
+            re.search(r"\b(?:scoping\s+review|systematic\s+review|prisma-?scr|\bjbi\b|evidence\s+synthesis|umbrella\s+review|rapid\s+review)\b", combined)
+            or any(k in combined for k in ("مرور دامنه‌ای", "مرور دامنه ای", "مرور نظام‌مند", "مرور نظام مند", "مرور ساختاریافته", "سنتز شواهد", "مطالعه ثانویه"))
+        )
+        is_narrative = bool(
+            re.search(r"\b(?:narrative[_\s]+review|\bsanra\b)\b", combined)
+            or (not is_scoping and re.search(r"\bnarrative[_\s]+synthesis\b", combined))
+            or any(k in combined for k in ("مرور روایتی", "مرور روایی"))
+        )
+
+        if is_scoping:
+            return "scoping_review"
+        if is_narrative:
+            return "narrative_review"
+
+        is_rct = bool(
+            re.search(r"\b(?:randomized\s+controlled\s+trial|\brct\b|clinical\s+trial|\bconsort\b|double-?blind|placebo)\b", combined)
+            or any(k in combined for k in ("کارآزمایی بالینی", "کارازمایی بالینی", "کارآزمایی تصادفی", "کارآزمایی کنترل‌شده", "کارآزمایی کنترل شده", "مداخله بالینی تصادفی"))
+        )
+        is_explicit_usability = bool(
+            re.search(r"\b(?:usability|ux|ui|nielsen(?:-landauer)?|system\s+usability\s+scale|\bsus\b)\b", combined)
+            or any(k in combined for k in ("کاربردپذیری", "رابط کاربری", "ارزیابی کاربردپذیری", "نرم‌افزار کاربردی سلامت", "ارزیابی اکتشافی نیلسن"))
+        )
+        is_digital_channel = bool(
+            re.search(r"\b(?:mobile\s+health|mhealth|digital\s+health|telemedicine|ehealth)\b", combined)
+            or "سلامت دیجیتال" in combined
+        )
+        if (is_explicit_usability or is_digital_channel) and not is_rct:
+            return "usability"
+
+        if (
+            re.search(r"\b(?:health\s+systems?|health\s+policy|catastrophic\s+health|out-of-pocket|\boop\b|\bkakwani\b|universal\s+health\s+coverage|who\s+whs)\b", combined)
+            or (re.search(r"\bche\b", combined) and not re.search(r"\b(?:cholinesterase|acetylcholinesterase|enzyme)\b", combined))
+            or any(k in combined for k in ("نظام سلامت", "سیاست‌گذاری سلامت", "سیاستگذاری سلامت", "پرداخت از جیب", "هزینه‌های کمرشکن", "کمرشکن سلامت", "اقتصاد سلامت", "دسترسی مالی", "بهره‌وری نظام سلامت"))
+        ):
+            return "health_systems"
+
+        if is_rct:
+            return "clinical_rct"
+
+        if (
+            re.search(r"\b(?:diagnostic\s+accuracy|sensitivity\s+and\s+specificity|\bstard\b|\bquadas-?2\b|\bbuderer\b|roc\s+curve|roc-?auc|area\s+under\s+the\s+roc)\b", combined)
+            or any(k in combined for k in ("دقت تشخیصی", "حساسیت و ویژگی", "استاندارد طلایی تشخیصی", "بیومارکر تشخیصی", "شاخص تست تشخیصی"))
+        ):
+            return "diagnostic"
+
+        if (
+            re.search(r"\b(?:in\s+vivo|animal\s+model|xenograft|balb/c|wistar|sprague-dawley|syrcle|arrive(?:\s+2\.0)?)\b", combined)
+            or re.search(r"(?:^|[^\w\u0600-\u06FF])(?:موش(?:[\s\u200c]*ها(?:ی)?)?|رت(?:[\s\u200c]*ها(?:ی)?)?|خرگوش|خوکچه)(?:[^\w\u0600-\u06FF]|$)", combined)
+            or any(k in combined for k in ("درون‌تنی", "مدل حیوانی", "حیوانات آزمایشگاهی", "موش صحرایی", "موش نر", "موش آزمایشگاهی", "بافت حیوانی", "زنوگرافت"))
+        ):
+            return "in_vivo"
+
+        if (
+            re.search(r"\b(?:cross-sectional|epidemiolog|prevalence|cohort|case-control|\bstrobe\b|newcastle-ottawa|\bcochran\b)\b", combined)
+            or any(k in combined for k in ("اپیدمیولوژیک", "مقطعی", "شیوع", "بروز", "همگروهی", "هم‌گروهی", "کوهورت", "مورد-شاهدی", "مورد شاهدی", "پیمایشی", "جمعیتی", "پرسشنامه‌ای"))
+        ):
+            return "epidemiological"
+
+        if (
+            re.search(r"\b(?:in\s+vitro|cell\s+culture|cell\s+line|cell_culture_in_vitro|cytotoxicity|\bic50\b|\bmtt\b|cck-?8|annexin\s+v|rt-?qpcr|\bqpcr\b|toxrtool|chou-talalay|compusyn|oecd\s+gccp)\b", sanitized_for_in_vitro)
+            or any(k in sanitized_for_in_vitro for k in ("برون‌تن", "برون تن", "کشت سلول", "رده سلولی", "رده‌های سلولی", "سلولی و مولکولی", "سمیت سلولی", "آپوپتوز", "فلوسایتومتری", "فلوسیتومتری", "چو-تالالای", "هم‌افزایی سلولی", "تکرار بیولوژیک"))
+        ):
+            return "in_vitro"
+
         return "unknown"
 
-    # Strip explicit anti-in-vitro disclaimer sentences so negative disclaimers do not trigger in_vitro
-    sanitized_for_in_vitro = re.sub(
-        r"(?:فاقد|بدون|عدم\s+استفاده\s+از|عدم\s+لزوم)\s+[^\n\.]*(?:کشت\s+سلول|برون‌تن|in\s+vitro|آزمایشگاهی)",
-        " ",
-        combined,
-    )
+    # Stage 1: Classify using explicit metadata + Section 14 (study design) + Section 1 (title)
+    stage1_chunks = list(probe_chunks)
+    for sec_idx in (14, 1):
+        if parsed_secs.get(sec_idx):
+            stage1_chunks.append(parsed_secs[sec_idx])
+    stage1_res = _classify_chunk_text(" ".join(stage1_chunks))
+    if stage1_res != "unknown":
+        return stage1_res
 
-    if (
-        re.search(r"\b(?:narrative[_\s]+review|narrative[_\s]+synthesis|\bsanra\b)\b", combined)
-        or any(k in combined for k in ("مرور روایتی", "مرور روایی"))
-    ):
-        return "narrative_review"
-
-    if (
-        re.search(r"\b(?:scoping\s+review|systematic\s+review|prisma-?scr|\bjbi\b|evidence\s+synthesis|umbrella\s+review|rapid\s+review)\b", combined)
-        or any(k in combined for k in ("مرور دامنه‌ای", "مرور دامنه ای", "مرور نظام‌مند", "مرور نظام مند", "مرور ساختاریافته", "سنتز شواهد", "مطالعه ثانویه"))
-    ):
-        return "scoping_review"
-
-    is_rct = bool(
-        re.search(r"\b(?:randomized\s+controlled\s+trial|\brct\b|clinical\s+trial|\bconsort\b|double-?blind|placebo)\b", combined)
-        or any(k in combined for k in ("کارآزمایی بالینی", "کارازمایی بالینی", "کارآزمایی تصادفی", "کارآزمایی کنترل‌شده", "کارآزمایی کنترل شده", "مداخله بالینی تصادفی"))
-    )
-    is_explicit_usability = bool(
-        re.search(r"\b(?:usability|ux|ui|nielsen(?:-landauer)?|system\s+usability\s+scale|\bsus\b)\b", combined)
-        or any(k in combined for k in ("کاربردپذیری", "رابط کاربری", "ارزیابی کاربردپذیری", "نرم‌افزار کاربردی سلامت", "ارزیابی اکتشافی نیلسن"))
-    )
-    is_digital_channel = bool(
-        re.search(r"\b(?:mobile\s+health|mhealth|digital\s+health|telemedicine|ehealth)\b", combined)
-        or "سلامت دیجیتال" in combined
-    )
-    if is_explicit_usability or (is_digital_channel and not is_rct):
-        return "usability"
-
-    if (
-        re.search(r"\b(?:health\s+systems?|health\s+policy|catastrophic\s+health|out-of-pocket|\bche\b|\boop\b|\bkakwani\b|universal\s+health\s+coverage|who\s+whs)\b", combined)
-        or any(k in combined for k in ("نظام سلامت", "سیاست‌گذاری سلامت", "سیاستگذاری سلامت", "پرداخت از جیب", "هزینه‌های کمرشکن", "کمرشکن سلامت", "اقتصاد سلامت", "دسترسی مالی", "بهره‌وری نظام سلامت"))
-    ):
-        return "health_systems"
-
-    if (
-        re.search(r"\b(?:diagnostic\s+accuracy|sensitivity\s+and\s+specificity|\bstard\b|\bquadas-?2\b|\bbuderer\b|roc\s+curve|roc-?auc|area\s+under\s+the\s+roc)\b", combined)
-        or any(k in combined for k in ("دقت تشخیصی", "حساسیت و ویژگی", "استاندارد طلایی تشخیصی", "بیومارکر تشخیصی", "شاخص تست تشخیصی"))
-    ):
-        return "diagnostic"
-
-    if (
-        re.search(r"\b(?:in\s+vivo|animal\s+model|xenograft|balb/c|wistar|sprague-dawley|syrcle|arrive(?:\s+2\.0)?)\b", combined)
-        or re.search(r"(?:^|[^\w\u0600-\u06FF])(?:موش(?:[\s\u200c]*ها(?:ی)?)?|رت(?:[\s\u200c]*ها(?:ی)?)?|خرگوش|خوکچه)(?:[^\w\u0600-\u06FF]|$)", combined)
-        or any(k in combined for k in ("درون‌تنی", "مدل حیوانی", "حیوانات آزمایشگاهی", "موش صحرایی", "موش نر", "موش آزمایشگاهی", "بافت حیوانی", "زنوگرافت"))
-    ):
-        return "in_vivo"
-
-    if is_rct:
-        return "clinical_rct"
-
-    if (
-        re.search(r"\b(?:cross-sectional|epidemiolog|prevalence|cohort|case-control|\bstrobe\b|newcastle-ottawa|\bcochran\b)\b", combined)
-        or any(k in combined for k in ("اپیدمیولوژیک", "مقطعی", "شیوع", "بروز", "همگروهی", "هم‌گروهی", "کوهورت", "مورد-شاهدی", "مورد شاهدی", "پیمایشی", "جمعیتی", "پرسشنامه‌ای"))
-    ):
-        return "epidemiological"
-
-    if (
-        re.search(r"\b(?:in\s+vitro|cell\s+culture|cell\s+line|cell_culture_in_vitro|cytotoxicity|\bic50\b|\bmtt\b|cck-?8|annexin\s+v|rt-?qpcr|\bqpcr\b|toxrtool|chou-talalay|compusyn|oecd\s+gccp)\b", sanitized_for_in_vitro)
-        or any(k in sanitized_for_in_vitro for k in ("برون‌تن", "برون تن", "کشت سلول", "رده سلولی", "رده‌های سلولی", "سلولی و مولکولی", "سمیت سلولی", "آپوپتوز", "فلوسایتومتری", "فلوسیتومتری", "چو-تالالای", "هم‌افزایی سلولی", "تکرار بیولوژیک"))
-    ):
-        return "in_vitro"
-
-    return "unknown"
+    # Stage 2: Fallback to remaining methodology sections only when Stage 1 is unknown
+    stage2_chunks = list(stage1_chunks)
+    for sec_idx in (22, 13, 15, 11, 23, 27):
+        if parsed_secs.get(sec_idx):
+            stage2_chunks.append(parsed_secs[sec_idx])
+    return _classify_chunk_text(" ".join(stage2_chunks))
 
 
 

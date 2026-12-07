@@ -9,7 +9,12 @@ and enforces MAX_LLM_FILE_BYTES = 50_000 so LLMs never ingest raw multi-megabyte
 
 import json
 import os
+import sys
 from typing import Any, Dict, List, Optional, Sequence
+
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
 
 from relevance_screener import extract_scoped_quantitative_findings
 
@@ -84,6 +89,7 @@ def _format_vancouver_ref(paper: Dict[str, Any]) -> str:
 def build_evidence_cards(
     papers: Sequence[Dict[str, Any]],
     max_cards: int = 25,
+    min_cards: int = 15,
     token_budget: int = MAX_EVIDENCE_CARDS_TOKENS,
     output_path: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -93,7 +99,7 @@ def build_evidence_cards(
     """
     citable = [
         p for p in papers
-        if p.get("citable", True)
+        if p.get("citable", False)
         and p.get("metadata_complete", bool(p.get("year") and p.get("authors") and p.get("title")))
         and str(p.get("tier", "B")).upper() in ("A", "B")
     ]
@@ -115,7 +121,7 @@ def build_evidence_cards(
             findings = extract_scoped_quantitative_findings(
                 p.get("sections") or p.get("abstract") or "",
                 default_section="Abstract",
-            )[:4]
+            )[:6]
         card = {
             "cite_id": f"R{idx:02d}",
             "pmid": str(p.get("pmid") or ""),
@@ -127,7 +133,7 @@ def build_evidence_cards(
             "vancouver_ref": _format_vancouver_ref(p),
             "model_or_population": str(p.get("model_or_population") or "")[:120],
             "intervention": str(p.get("intervention") or "")[:120],
-            "verified_quantitative_findings": findings[:3],
+            "verified_quantitative_findings": findings[:6],
             "key_mechanistic_claims": [str(c)[:160] for c in (p.get("key_mechanistic_claims") or [])[:3]],
             "limitations": [str(l)[:140] for l in (p.get("limitations") or [])[:2]],
         }
@@ -136,22 +142,34 @@ def build_evidence_cards(
     payload: Dict[str, Any] = {
         "schema_version": "2.0",
         "token_estimate": 0,
+        "status": "OK",
         "cards": cards,
     }
 
-    # Enforce hard token ceiling by pruning low-priority Tier B cards first, then trimming claims
+    initial_count = len(cards)
+    floor = min(min_cards, initial_count)
+    compressed_secondary = False
     while True:
         serialized = json.dumps(payload, ensure_ascii=False)
         est = estimate_tokens(serialized)
         if est <= token_budget or not payload["cards"]:
             payload["token_estimate"] = est
             break
-        # Drop last Tier B card if present, else last card
-        tier_b_idx = next((i for i in range(len(payload["cards"]) - 1, -1, -1) if payload["cards"][i]["tier"] == "B"), None)
-        if tier_b_idx is not None:
-            payload["cards"].pop(tier_b_idx)
+        if len(payload["cards"]) > floor:
+            tier_b_idx = next((i for i in range(len(payload["cards"]) - 1, -1, -1) if payload["cards"][i]["tier"] == "B"), None)
+            if tier_b_idx is not None:
+                payload["cards"].pop(tier_b_idx)
+            else:
+                payload["cards"].pop()
+        elif not compressed_secondary:
+            for c in payload["cards"]:
+                c["limitations"] = []
+                c["key_mechanistic_claims"] = [s[:90] for s in c.get("key_mechanistic_claims", [])[:1]]
+            compressed_secondary = True
         else:
-            payload["cards"].pop()
+            payload["token_estimate"] = est
+            payload["status"] = "TOKEN_BUDGET_INSUFFICIENT_FOR_MIN_REFS"
+            break
 
     if output_path:
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -176,7 +194,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not isinstance(papers, list):
         papers = []
     res = build_evidence_cards(papers, max_cards=args.max_cards, token_budget=args.token_budget, output_path=args.output)
-    print(json.dumps({"cards_count": len(res.get("cards", [])), "token_estimate": res.get("token_estimate", 0)}, ensure_ascii=False))
+    print(json.dumps({"status": res.get("status", "OK"), "cards_count": len(res.get("cards", [])), "token_estimate": res.get("token_estimate", 0)}, ensure_ascii=False))
     return 0
 
 

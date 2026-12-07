@@ -55,6 +55,7 @@ class BiomedicalConceptGraph:
         self.entities: Dict[str, Dict[str, Any]] = {}
         self.relationships: List[Dict[str, Any]] = []
         self.paper_claims: Dict[str, List[Dict[str, Any]]] = {}
+        self.unbound_metrics: List[Dict[str, Any]] = []
 
     # =========================================================================
     # 1. ENTITY REGISTRATION & NORMALIZATION
@@ -128,12 +129,18 @@ class BiomedicalConceptGraph:
             etype = target_id.split(":")[0] if ":" in target_id else "CONCEPT"
             self.register_entity(etype, target_id.split(":")[-1])
 
+        metric_entry = (
+            [{"paper_id": supporting_paper_id, "metrics": dict(quantitative_metrics), "span": abstract_evidence_span}]
+            if quantitative_metrics
+            else []
+        )
         rel_record = {
             "source": source_id,
             "relation": rel_type,
             "target": target_id,
             "supporting_paper": supporting_paper_id,
-            "metrics": quantitative_metrics or {},
+            "metrics": dict(quantitative_metrics) if quantitative_metrics else {},
+            "metrics_by_paper": metric_entry,
             "evidence_span": abstract_evidence_span,
             "confidence": round(confidence, 4)
         }
@@ -143,9 +150,16 @@ class BiomedicalConceptGraph:
             if r["source"] == source_id and r["relation"] == rel_type and r["target"] == target_id:
                 if supporting_paper_id and r.get("supporting_paper") != supporting_paper_id:
                     # Multi-paper consensus
-                    r["supporting_papers"] = list(set(r.get("supporting_papers", [r.get("supporting_paper")]) + [supporting_paper_id]))
+                    existing_papers = [p for p in r.get("supporting_papers", [r.get("supporting_paper")]) if p]
+                    r["supporting_papers"] = list(set(existing_papers + [supporting_paper_id]))
                 if quantitative_metrics:
-                    r["metrics"].update(quantitative_metrics)
+                    r.setdefault("metrics_by_paper", []).append(
+                        {"paper_id": supporting_paper_id, "metrics": dict(quantitative_metrics), "span": abstract_evidence_span}
+                    )
+                if supporting_paper_id:
+                    self.paper_claims.setdefault(supporting_paper_id, [])
+                    if r not in self.paper_claims[supporting_paper_id]:
+                        self.paper_claims[supporting_paper_id].append(r)
                 return r
 
         self.relationships.append(rel_record)
@@ -180,7 +194,7 @@ class BiomedicalConceptGraph:
             return extracted_claims
 
         full_text = f"{title}. {abstract}"
-        sentences = re.split(r'(?<=[.!?])\s+', full_text)
+        sentences = re.split(r'(?<!\bet al)(?<!\bFig)(?<!\bDr)(?<!\bvs)(?<!\be\.g)(?<!\bi\.e)(?<=[.!?])\s+', full_text, flags=re.IGNORECASE)
 
         # 1. Match known or supplied entities
         detected_entities = []
@@ -231,7 +245,7 @@ class BiomedicalConceptGraph:
         # 2. Extract multi-domain quantitative patterns
         # In vitro / Molecular
         ic50_pattern = re.compile(r'IC50\s*(?:of|[:=])?\s*([\d\.]+\s*(?:nM|µM|uM|mM|mg/ml))', re.IGNORECASE)
-        ci_pattern = re.compile(r'(?:combination\s*index(?:\s*CI)?\s*(?:of|[:=])?\s*([\d\.]+)|(?<!9[059]%\s)(?<!confidence\s)(?<!interval\s)\bCI\b\s*(?:of|[:=])\s*([\d\.]+))', re.IGNORECASE)
+        ci_pattern = re.compile(r'(?:combination\s*index(?:\s*CI)?\s*(?:of|[:=])?\s*([\d\.]+)(?!\s*[-–—]\s*[\d\.])|(?<!9[059]%\s)(?<!confidence\s)(?<!interval\s)\bCI\b\s*(?:of|[:=])\s*([\d\.]+)(?!\s*[-–—]\s*[\d\.]))', re.IGNORECASE)
         synergy_pattern = re.compile(r'\b(synerg\w+|sensitiz\w+|potentiat\w+|overcom\w+ resistance)\b', re.IGNORECASE)
         inhibit_pattern = re.compile(r'\b(inhibit\w+|suppress\w+|downregulat\w+|block\w+)\b', re.IGNORECASE)
 
@@ -261,64 +275,56 @@ class BiomedicalConceptGraph:
         auc_pattern = re.compile(r'\b(?:AUC|AUC-ROC|C-index)\s*(?:of|[:=])?\s*([\d\.]+)', re.IGNORECASE)
         sens_spec_pattern = re.compile(r'\b(?:sensitivity|specificity)\s*(?:of|[:=])?\s*([\d\.]+\s*%)', re.IGNORECASE)
 
-        for sent in sentences:
-            metrics = {}
-            ic50_match = ic50_pattern.search(sent)
+        def _extract_metrics_from_span(span_text: str) -> Dict[str, Any]:
+            m_dict: Dict[str, Any] = {}
+            ic50_match = ic50_pattern.search(span_text)
             if ic50_match:
-                metrics["ic50"] = ic50_match.group(1).strip()
-
-            ci_match = ci_pattern.search(sent)
+                m_dict["ic50"] = ic50_match.group(1).strip()
+            ci_match = ci_pattern.search(span_text)
             if ci_match:
                 cval = ci_match.group(1) or ci_match.group(2)
                 if cval:
                     try:
-                        metrics["ci_value"] = float(cval)
+                        m_dict["ci_value"] = float(cval)
                     except ValueError:
                         pass
-
-            che_match = che_pattern.search(sent)
+            che_match = che_pattern.search(span_text)
             if che_match:
-                metrics["che_rate"] = che_match.group(1).strip()
-
-            oop_match = oop_pattern.search(sent)
+                m_dict["che_rate"] = che_match.group(1).strip()
+            oop_match = oop_pattern.search(span_text)
             if oop_match:
-                metrics["oop_rate"] = oop_match.group(1).strip()
-
-            icer_match = icer_pattern.search(sent)
+                m_dict["oop_rate"] = oop_match.group(1).strip()
+            icer_match = icer_pattern.search(span_text)
             if icer_match:
-                metrics["icer"] = icer_match.group(1).strip()
-
-            qaly_match = qaly_pattern.search(sent)
+                m_dict["icer"] = icer_match.group(1).strip()
+            qaly_match = qaly_pattern.search(span_text)
             if qaly_match:
-                metrics["qaly_daly"] = qaly_match.group(1).strip()
-
-            or_match = or_pattern.search(sent)
+                m_dict["qaly_daly"] = qaly_match.group(1).strip()
+            or_match = or_pattern.search(span_text)
             if or_match:
-                metrics["odds_ratio"] = or_match.group(0).strip()
-
-            rr_match = rr_pattern.search(sent)
+                m_dict["odds_ratio"] = or_match.group(0).strip()
+            rr_match = rr_pattern.search(span_text)
             if rr_match:
-                metrics["relative_risk"] = rr_match.group(0).strip()
-
-            hr_match = hr_pattern.search(sent)
+                m_dict["relative_risk"] = rr_match.group(0).strip()
+            hr_match = hr_pattern.search(span_text)
             if hr_match:
-                metrics["hazard_ratio"] = hr_match.group(0).strip()
-
-            prev_match = prev_pattern.search(sent)
+                m_dict["hazard_ratio"] = hr_match.group(0).strip()
+            prev_match = prev_pattern.search(span_text)
             if prev_match:
-                metrics["epidemiological_rate"] = prev_match.group(1).strip()
-
-            auc_match = auc_pattern.search(sent)
+                m_dict["epidemiological_rate"] = prev_match.group(1).strip()
+            auc_match = auc_pattern.search(span_text)
             if auc_match:
-                metrics["auc_roc"] = auc_match.group(1).strip()
-
-            sens_match = sens_spec_pattern.search(sent)
+                m_dict["auc_roc"] = auc_match.group(1).strip()
+            sens_match = sens_spec_pattern.search(span_text)
             if sens_match:
-                metrics["diagnostic_accuracy"] = sens_match.group(1).strip()
+                m_dict["diagnostic_accuracy"] = sens_match.group(1).strip()
+            return m_dict
 
-            # Split sentence into independent clauses to avoid cross-clause direction/negation leakage
+        for sent in sentences:
+            # Split sentence into independent clauses to avoid cross-clause direction/negation/metric leakage
             clauses = [c.strip() for c in re.split(r";|,\s*(?:whereas|while|although|but|however)\b", sent, flags=re.IGNORECASE) if c.strip()]
             for clause in clauses:
+                metrics = _extract_metrics_from_span(clause)
                 clause_entities = [(eid, term) for eid, term in detected_entities if re.search(r'\b' + re.escape(term) + r'\b', clause, re.IGNORECASE)]
                 if len(clause_entities) < 2:
                     continue
@@ -326,13 +332,26 @@ class BiomedicalConceptGraph:
                 neg_cues = r"\b(?:not|no|did not|does not|failed to|without|neither|nor|antagonistic|additive only|no synergy|did not synergize)\b"
                 has_neg = bool(re.search(neg_cues, clause, re.IGNORECASE))
 
-                src_id, src_term = clause_entities[0]
-                tgt_id, tgt_term = clause_entities[1]
-                # Order by earliest position in clause
-                pos0 = re.search(r'\b' + re.escape(src_term) + r'\b', clause, re.IGNORECASE)
-                pos1 = re.search(r'\b' + re.escape(tgt_term) + r'\b', clause, re.IGNORECASE)
-                if pos0 and pos1 and pos1.start() < pos0.start():
-                    src_id, src_term, tgt_id, tgt_term = tgt_id, tgt_term, src_id, src_term
+                # Order clause entities by position in clause
+                positioned = []
+                for eid, term in clause_entities:
+                    m_pos = re.search(r'\b' + re.escape(term) + r'\b', clause, re.IGNORECASE)
+                    if m_pos:
+                        positioned.append((m_pos.start(), m_pos.end(), eid, term))
+                positioned.sort(key=lambda x: x[0])
+                if len(positioned) < 2:
+                    continue
+
+                src_id, src_term = positioned[0][2], positioned[0][3]
+                tgt_id, tgt_term = positioned[1][2], positioned[1][3]
+                # For directional verbs with 3+ entities, bind closest entity before verb -> closest after verb
+                verb_m = inhibit_pattern.search(clause)
+                if verb_m and len(positioned) >= 3:
+                    before = [p for p in positioned if p[1] <= verb_m.start()]
+                    after = [p for p in positioned if p[0] >= verb_m.end()]
+                    if before and after:
+                        src_id, src_term = before[-1][2], before[-1][3]
+                        tgt_id, tgt_term = after[0][2], after[0][3]
 
                 src = src_id
                 tgt = tgt_id
@@ -354,7 +373,7 @@ class BiomedicalConceptGraph:
                         re.IGNORECASE,
                     )
                     active_pat = re.compile(
-                        rf"\b{re.escape(src_term)}\b.*?\b(?:inhibit|suppress|block|downregulate)s?\b.*?\b{re.escape(tgt_term)}\b",
+                        rf"\b{re.escape(src_term)}\b.*?\b(?:(?:inhibit|suppress|block)(?:s|ed|ing)?|downregulat(?:es?|ed|ing))\b.*?\b{re.escape(tgt_term)}\b",
                         re.IGNORECASE,
                     )
                     if passive_pat.search(clause):
@@ -393,40 +412,15 @@ class BiomedicalConceptGraph:
                 extracted_claims.append(claim)
 
             sent_entities = [eid for eid, term in detected_entities if re.search(r'\b' + re.escape(term) + r'\b', sent, re.IGNORECASE)]
-            if len(sent_entities) == 1 and metrics and len(detected_entities) >= 2:
-                # Single-entity metric sentence bound to primary target/context entity
-                src = sent_entities[0]
-                other_candidates = [eid for eid, _ in detected_entities if eid != src]
-                if other_candidates:
-                    tgt = other_candidates[0]
-                    neg_cues = r"\b(?:not|no|did not|does not|failed to|without|neither|nor|antagonistic|additive only|no synergy|did not synergize)\b"
-                    has_neg = bool(re.search(neg_cues, sent, re.IGNORECASE))
-                    rel = "PARTICIPATES_IN"
-                    if has_neg:
-                        rel = "NO_EFFECT_OR_NEGATED"
-                    elif re.search(r'\b(catastrophic|out-of-pocket|financial burden|hardship|burden)\b', sent, re.IGNORECASE) or any(k in metrics for k in ["che_rate", "oop_rate"]):
-                        rel = "EVALUATES_BURDEN"
-                    elif re.search(r'\b(cost-effective|cost effectiveness)\b', sent, re.IGNORECASE) or "icer" in metrics:
-                        rel = "COST_EFFECTIVE_FOR"
-                    elif re.search(r'\b(increase[sd]? cost|higher expenditure|medical spending)\b', sent, re.IGNORECASE):
-                        rel = "INCREASES_COST"
-                    elif re.search(r'\b(risk factor|determinant|odds\s*ratio|hazard\s*ratio)\b', sent, re.IGNORECASE) or any(k in metrics for k in ["odds_ratio", "relative_risk", "hazard_ratio"]):
-                        rel = "DETERMINES_RISK"
-                    elif re.search(r'\b(reduc[esing]+ risk|mitigat[esing]+|protect[s]?)\b', sent, re.IGNORECASE):
-                        rel = "REDUCES_RISK"
-                    elif re.search(r'\b(associat\w+|correlat\w+|relat\w+)\b', sent, re.IGNORECASE):
-                        rel = "ASSOCIATED_WITH"
-
-                    claim = self.add_relationship(
-                        source_id=src,
-                        relation_type=rel,
-                        target_id=tgt,
-                        supporting_paper_id=paper_id,
-                        quantitative_metrics=metrics,
-                        abstract_evidence_span=sent.strip()[:300],
-                        confidence=0.85
-                    )
-                    extracted_claims.append(claim)
+            sent_metrics = _extract_metrics_from_span(sent)
+            if len(sent_entities) == 1 and sent_metrics:
+                self.unbound_metrics.append({
+                    "paper_id": paper_id,
+                    "entity": sent_entities[0],
+                    "metrics": dict(sent_metrics),
+                    "span": sent.strip()[:300],
+                    "status": "UNBOUND_METRIC",
+                })
 
         return extracted_claims
 
@@ -488,10 +482,17 @@ class BiomedicalConceptGraph:
 
         if matching_edges:
             best_edge = max(matching_edges, key=lambda x: x.get("confidence", 0.0))
+            all_papers: List[str] = []
+            for me in matching_edges:
+                if me.get("supporting_paper") and me["supporting_paper"] not in all_papers:
+                    all_papers.append(me["supporting_paper"])
+                for sp in me.get("supporting_papers", []) or []:
+                    if sp and sp not in all_papers:
+                        all_papers.append(sp)
             return {
                 "is_entailed": True,
                 "confidence": best_edge.get("confidence", 1.0),
-                "supporting_papers": [best_edge.get("supporting_paper")] if best_edge.get("supporting_paper") else best_edge.get("supporting_papers", []),
+                "supporting_papers": all_papers,
                 "metrics": best_edge.get("metrics", {}),
                 "evidence_span": best_edge.get("evidence_span")
             }
@@ -517,7 +518,8 @@ class BiomedicalConceptGraph:
             "total_relationships": len(self.relationships),
             "entities": list(self.entities.values()),
             "relationships": self.relationships,
-            "paper_claims_index": self.paper_claims
+            "paper_claims_index": self.paper_claims,
+            "unbound_metrics": getattr(self, "unbound_metrics", []),
         }
 
     def save_json(self, output_path: str) -> str:

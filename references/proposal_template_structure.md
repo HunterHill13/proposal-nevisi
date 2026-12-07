@@ -3,11 +3,11 @@
 This document defines the canonical, non-negotiable 28-section structure of the Iranian Ministry of Health (*Pajooheshyar*) medical research proposal portal, synchronized with `scripts/core_policies.py` (`MANDATORY_28_SECTIONS`).
 
 ## Canonical 28 Sections (`1..28`)
-1. **عنوان طرح به فارسی و انگلیسی** (Bilingual Persian/English Title)
+1. **موضوع** (Bilingual Persian/English Title)
 2. **بیان مسئله** (Problem Statement, Epidemiological Burden & Knowledge Gap)
 3. **مرور بر منابع** (Literature Review, Individual Paper Synthesis & Study-Design-Appropriate Risk of Bias)
 4. **اهمیت و ضرورت تحقیق** (Significance, Clinical/Systemic Impact & Innovation)
-5. **تعریف اصطلاحات و واژه‌ها** (Operational Definitions of Key Terms)
+5. **تعریف واژه‌ها (واژه‌های بولد و علمی که نیازمند توضیح هستند)** (Operational Definitions of Key Terms)
 6. **اهداف جزیی (تعیین تاثیر متغیر مستقل روی متغیر وابسته)** (Specific Measurable Objectives)
 7. **اهداف کلی (همین موضوع با کلمه تعیین..)** (Overarching General Aim)
 8. **اهداف کاربردی** (Applied / Translational Goal)
@@ -28,6 +28,6 @@ This document defines the canonical, non-negotiable 28-section structure of the 
 23. **روش تجزیه و تحلیل داده** (Statistical Analysis Plan & Model Selection)
 24. **ملاحظات اخلاقی در صورت نیاز** (Bioethics, Informed Consent, IR.UMS Code & Animal Welfare)
 25. **نحوه رعایت نکات امنیتی و حفاظت پروژه در صورت نیاز** (Biosafety & Data Security)
-26. **محدودیت‌های پژوهش و راهکارهای تعدیل** (Limitations & Mitigation Strategies)
-27. **مراحل اجرایی گام‌به‌گام** (Step-by-Step Operational Execution Plan)
-28. **منابع** (Vancouver Bibliography, `15..25` Verified References, Monotonic Order)
+26. **مشکلات و محدودیت ها** (Limitations & Mitigation Strategies)
+27. **روش انجام طرح، شیوه اجرایی مراحل طرح و چگونگی جمع آوری اطلاعات** (Step-by-Step Operational Execution Plan)
+28. **منابعی که استفاده شد (انگلیسی یا فارسی)** (Vancouver Bibliography, `15..25` Verified References, Monotonic Order)

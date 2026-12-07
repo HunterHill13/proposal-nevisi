@@ -38,7 +38,6 @@ def run_v7_audit(base_dir=None):
             os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..")),
             os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")),
             "..",
-            r"g:\دانشگاه\پژوهش\طرح1",
             os.environ.get("WORKSPACE_DIR", "")
         ]
         base_dir = "."

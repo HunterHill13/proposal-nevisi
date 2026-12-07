@@ -29,12 +29,12 @@ from typing import Dict, List, Any, Optional, Tuple, Set
 from dataclasses import dataclass, field
 
 try:
-    from core_policies import ROLE_SECTION_PERMISSIONS
+    from core_policies import ROLE_SECTION_PERMISSIONS, normalize_digits_to_ascii
 except ImportError:
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
-    from core_policies import ROLE_SECTION_PERMISSIONS
+    from core_policies import ROLE_SECTION_PERMISSIONS, normalize_digits_to_ascii
 
 @dataclass
 class RoleSectionViolation:
@@ -308,7 +308,7 @@ class CitationTracker:
         errors = []
 
         # Find all brackets containing numbers or citation keys
-        citation_matches = list(re.finditer(r'\[([A-Za-z0-9_,\s-]+)\]', raw_text))
+        citation_matches = list(re.finditer(r'\[([A-Za-z0-9_,\s\-–—]+)\]', raw_text))
         _math_prefix_re = re.compile(r'(?:بازه|در\s+بازه|∈|\bin\b|\bE\s*=|\bE\s*∈|interval|range|[∈=])\s*$', re.IGNORECASE)
         _non_cit_tag_re = re.compile(r'^(?:MeSH(?:\s+Terms)?|tiab|pt|tw|Title/Abstract|All\s+Fields|NOTE|TIP|IMPORTANT|WARNING|CAUTION)$', re.IGNORECASE)
 
@@ -326,9 +326,9 @@ class CitationTracker:
             # Split multiple keys [1, 2, 3] or [Smith2020, Jones2021]
             tokens = [t.strip() for t in inner.split(',') if t.strip()]
             for token in tokens:
-                # Handle numeric range like 1-3
-                if re.match(r'^\d+-\d+$', token):
-                    parts = token.split('-')
+                # Handle numeric range like 1-3 or 1–3
+                if re.match(r'^\d+\s*[-–—]\s*\d+$', token):
+                    parts = re.split(r'\s*[-–—]\s*', token)
                     range_tokens = [str(x) for x in range(int(parts[0]), int(parts[1]) + 1)]
                 else:
                     range_tokens = [token]
@@ -380,8 +380,35 @@ class CitationTracker:
         if orphan_keys:
             errors.append(f"ORPHAN_IN_TEXT_CITATIONS: {len(orphan_keys)} ارجاع در متن فاقد منبع ثبت‌شده در کتاب‌شناسی هستند: {list(orphan_keys)}")
 
+        def _compress_citation_runs(nums: List[int]) -> List[str]:
+            if not nums:
+                return []
+            out: List[str] = []
+            start = prev = nums[0]
+            for n in nums[1:]:
+                if n == prev + 1:
+                    prev = n
+                else:
+                    if prev - start >= 2:
+                        out.append(f"{start}-{prev}")
+                    elif prev == start + 1:
+                        out.extend([str(start), str(prev)])
+                    else:
+                        out.append(str(start))
+                    start = prev = n
+            if prev - start >= 2:
+                out.append(f"{start}-{prev}")
+            elif prev == start + 1:
+                out.extend([str(start), str(prev)])
+            else:
+                out.append(str(start))
+            return out
+
         # Rewrite in-text citation markers (only numeric lists/ranges or registered keys)
         def replace_citations(match):
+            prefix = raw_text[max(0, match.start() - 24):match.start()]
+            if _math_prefix_re.search(prefix) or _non_cit_tag_re.search(match.group(1)):
+                return match.group(0)
             inner = match.group(1).strip()
             if not re.match(r'^[0-9,\s\-–—]+$', inner):
                 tokens_probe = [t.strip() for t in inner.split(',') if t.strip()]
@@ -403,21 +430,32 @@ class CitationTracker:
                 else:
                     new_nums.append(t)
 
-            # Sort and format nicely
+            # Sort and compress runs >= 3 into [start-end] per Vancouver style
             int_nums = sorted({n for n in new_nums if isinstance(n, int)})
             str_nums = [str(n) for n in new_nums if not isinstance(n, int)]
-            all_formatted = [str(n) for n in int_nums] + str_nums
+            all_formatted = _compress_citation_runs(int_nums) + str_nums
             return "[" + ", ".join(all_formatted) + "]"
 
-        rewritten = re.sub(r'\[([A-Za-z0-9_,\s-]+)\]', replace_citations, raw_text)
+        rewritten = re.sub(r'\[([A-Za-z0-9_,\s\-–—]+)\]', replace_citations, raw_text)
 
         # Validate sequence monotonicity
-        seq_matches = re.findall(r'\[([0-9,\s-]+)\]', rewritten)
         seen_seq_nums = []
         seq_violations = 0
-        for sm in seq_matches:
-            for n_str in re.findall(r'\b\d+\b', sm):
-                val = int(n_str)
+        for sm_m in re.finditer(r'\[([0-9,\s\-–—]+)\]', rewritten):
+            prefix = rewritten[max(0, sm_m.start() - 24):sm_m.start()]
+            if _math_prefix_re.search(prefix) or _non_cit_tag_re.search(sm_m.group(1)):
+                continue
+            expanded_vals: List[int] = []
+            for part in sm_m.group(1).split(','):
+                part = part.strip()
+                rm = re.match(r'^(\d+)\s*[\-–—]\s*(\d+)$', part)
+                if rm:
+                    s_n, e_n = int(rm.group(1)), int(rm.group(2))
+                    if s_n <= e_n and (e_n - s_n) <= 50:
+                        expanded_vals.extend(range(s_n, e_n + 1))
+                elif part.isdigit():
+                    expanded_vals.append(int(part))
+            for val in expanded_vals:
                 if val not in seen_seq_nums:
                     expected = len(seen_seq_nums) + 1
                     if val != expected:
@@ -506,14 +544,30 @@ class EvidenceRoleClaimBindingGate:
             from core_policies import parse_proposal_sections
             sections_dict = parse_proposal_sections(str(document_text_or_sections))
 
+        _math_prefix_re = re.compile(r'(?:بازه|در\s+بازه|∈|\bin\b|\bE\s*=|\bE\s*∈|interval|range|[∈=])\s*$', re.IGNORECASE)
+        _non_cit_tag_re = re.compile(r'^(?:MeSH(?:\s+Terms)?|tiab|pt|tw|Title/Abstract|All\s+Fields|NOTE|TIP|IMPORTANT|WARNING|CAUTION)$', re.IGNORECASE)
         all_violations: List[RoleSectionViolation] = []
         for sec_num, sec_content in sections_dict.items():
-            citation_matches = re.findall(r'\[([A-Za-z0-9_,\s-]+)\]', sec_content)
             sec_keys = []
-            for cm in citation_matches:
-                for tok in cm.split(','):
+            for cm in re.finditer(r'\[([A-Za-z0-9_,\s\-–—]+)\]', sec_content):
+                inner = cm.group(1).strip()
+                if _non_cit_tag_re.match(inner):
+                    continue
+                prefix = sec_content[max(0, cm.start() - 24):cm.start()]
+                if _math_prefix_re.search(prefix) and re.match(r'^[\d,\s\-–—]+$', inner):
+                    continue
+                for tok in inner.split(','):
                     t = tok.strip()
-                    if t:
+                    if not t:
+                        continue
+                    rm = re.match(r'^(\d+)\s*[\-–—]\s*(\d+)$', t)
+                    if rm:
+                        s_n, e_n = int(rm.group(1)), int(rm.group(2))
+                        if s_n <= e_n and (e_n - s_n) <= 50:
+                            sec_keys.extend(str(x) for x in range(s_n, e_n + 1))
+                        else:
+                            sec_keys.append(t)
+                    else:
                         sec_keys.append(t)
             viol = cls.audit_section_citations(sec_num, sec_keys, bibliography)
             all_violations.extend(viol)
@@ -665,17 +719,23 @@ def detect_uncited_factual_claims(proposal_text: str) -> Dict[str, Any]:
     sections = parse_proposal_sections(proposal_text or "")
     uncited: List[Dict[str, Any]] = []
 
+    _STUDY_DESIGN_EXEMPT_RE = re.compile(
+        r"(?:در\s+این\s+(?:پژوهش|مطالعه)|در\s+مطالعه\s+حاضر|پژوهش\s+حاضر|طرح\s+حاضر|هدف\s+این\s+طرح|فرضیه\s+ما|پیشنهاد\s+می‌?شود|برنامه‌?ریزی\s+شده)",
+        re.IGNORECASE,
+    )
     for sec_num in (2, 3, 4):
-        sec_txt = sections.get(sec_num, "")
+        sec_txt = normalize_digits_to_ascii(sections.get(sec_num, ""))
         if not sec_txt:
             continue
         for sent in re.split(
-            r'(?:\n+|[؟!]+|(?<!\d)(?<!\bet al)(?<!\bvs)(?<!\bFig)(?<!\bDr)\.(?!\d))',
+            r'(?:\n+|[؟!]+|(?<!\d)(?<!\bet al)(?<!\bvs)(?<!\bFig)(?<!\bDr)(?<!\be\.g)(?<!\bi\.e)(?<!\bNo)(?<!\bvol)(?<!\bpp)\.(?!\d))',
             sec_txt,
             flags=re.IGNORECASE,
         ):
             s_clean = sent.strip()
             if len(s_clean) < 25 or s_clean.startswith("#") or s_clean.startswith("|"):
+                continue
+            if _STUDY_DESIGN_EXEMPT_RE.search(s_clean):
                 continue
             if _EMPIRICAL_CLAIM_RE.search(s_clean) and not re.search(r'\[\d+(?:[,\s\-–]+\d+)*\]', s_clean):
                 uncited.append({
@@ -707,8 +767,9 @@ def audit_vancouver_6_author_format(proposal_text: str) -> Dict[str, Any]:
         return {"is_compliant": True, "violations_count": 0, "violations": []}
 
     violations: List[Dict[str, Any]] = []
+    sec28_norm = normalize_digits_to_ascii(sec28)
     et_al_re = re.compile(r'^(?:\s*(?:\[\d+\]|\d+[.)]))\s*(.+?)(?:,?\s*\bet\s+al\.?|\s*و\s+همکاران)', re.IGNORECASE)
-    for line in sec28.splitlines():
+    for line in sec28_norm.splitlines():
         ln = line.strip()
         if not ln:
             continue
@@ -735,7 +796,9 @@ def audit_vancouver_range_and_sentence_case(proposal_text: str) -> Dict[str, Any
     1. Flags uncompressed >=3 consecutive citations (e.g., [1, 2, 3] instead of [1-3]).
     2. Flags Title Case drift in Section 28 English article titles (Vancouver requires Sentence case).
     """
-    body = re.split(r'^#{1,3}\s*(?:بخش\s*)?(?:۲۸|28)\.', proposal_text or "", maxsplit=1, flags=re.MULTILINE)[0]
+    from core_policies import normalize_digits_to_ascii
+    norm_text = normalize_digits_to_ascii(proposal_text or "")
+    body = re.split(r'^#{1,3}\s*(?:بخش\s*)?(?:۲۸|28)\.', norm_text, maxsplit=1, flags=re.MULTILINE)[0]
     uncompressed_ranges: List[Dict[str, Any]] = []
     for m in re.finditer(r'\[([0-9,\s]+)\]', body):
         nums = [int(x.strip()) for x in m.group(1).split(",") if x.strip().isdigit()]

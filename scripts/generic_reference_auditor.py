@@ -12,6 +12,7 @@ import json
 import difflib
 import urllib.request
 import urllib.error
+import urllib.parse
 import ssl
 from typing import Dict, List, Any, Optional, Tuple
 
@@ -646,11 +647,16 @@ class GenericReferenceAuditor:
 
         # Find all cited indices in proposal text like [1], [2], [1-3]
         cited_indices = set()
-        matches = re.findall(r'\[(\d+(?:[,\s–-]+\d+)*)\]', proposal_text)
+        matches = re.findall(r'\[(\d+(?:[,\s–—-]+\d+)*)\]', proposal_text)
         for m in matches:
-            for part in re.split(r'[,–-]', m):
+            for part in re.split(r'\s*,\s*', m):
                 part = part.strip()
-                if part.isdigit():
+                m_rng = re.match(r'^(\d+)\s*[–—-]\s*(\d+)$', part)
+                if m_rng:
+                    a, b = int(m_rng.group(1)), int(m_rng.group(2))
+                    if a <= b <= a + 50:
+                        cited_indices.update(range(a, b + 1))
+                elif part.isdigit():
                     cited_indices.add(int(part))
 
         for idx, ref in enumerate(reference_set, 1):
@@ -919,12 +925,20 @@ class GenericReferenceAuditor:
         agent_names = []
         for ag in interventions:
             if isinstance(ag, dict):
-                if ag.get("name"): agent_names.append(str(ag["name"]).lower())
+                raw_n = str(ag.get("name") or "").strip()
+                if raw_n:
+                    agent_names.append(raw_n.lower())
+                    for en_tok in re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', raw_n):
+                        if en_tok.lower() not in agent_names:
+                            agent_names.append(en_tok.lower())
                 agent_names.extend([str(s).lower() for s in ag.get("synonyms", []) if s])
                 agent_names.extend([str(m).lower() for m in ag.get("mesh_terms", []) if m])
                 agent_names.extend([str(c).lower() for c in ag.get("chemical_names", []) if c])
             elif isinstance(ag, str):
                 agent_names.append(ag.lower())
+                for en_tok in re.findall(r'[A-Za-z][A-Za-z0-9_\-\+]{2,}', ag):
+                    if en_tok.lower() not in agent_names:
+                        agent_names.append(en_tok.lower())
                 
         outcomes = []
         for o in p_dict.get("primary_outcomes", []):
@@ -1469,7 +1483,12 @@ class GenericReferenceAuditor:
         # ----------------------------------------------------------------------
         # Gate 6: CI_CLASSIFICATION_SOURCE
         # ----------------------------------------------------------------------
-        if is_method or "16968952" in str(record.get("pmid", "")) or "chou" in str(record.get("authors", "")).lower():
+        _rec_title_l = str(record.get("title", "")).lower()
+        _is_chou_landmark = (
+            "16968952" in str(record.get("pmid", ""))
+            or ("chou" in str(record.get("authors", "")).lower() and any(k in _rec_title_l for k in ("median-effect", "median effect", "combination index", "synergism")))
+        )
+        if is_method or _is_chou_landmark:
             ci_source = "CHOU_2006_LANDMARK"
         elif "6382953" in str(record.get("pmid", "")):
             ci_source = "CHOU_TALALAY_1984"
@@ -2660,7 +2679,7 @@ class PostResearchCitationAuditor:
     ]
 
     CITATION_MARKER_REGEXES = [
-        re.compile(r'\[(\d+(?:\s*,\s*\d+)*)\]'),
+        re.compile(r'\[(\d+(?:\s*[,–—-]\s*\d+)*)\]'),
         re.compile(r'\[@([A-Za-z0-9_.:-]+)\]')
     ]
 
@@ -2696,7 +2715,12 @@ class PostResearchCitationAuditor:
                 val = m.group(1)
                 for part in val.split(","):
                     p_clean = part.strip()
-                    if p_clean.isdigit():
+                    m_rng = re.match(r'^(\d+)\s*[–—-]\s*(\d+)$', p_clean)
+                    if m_rng:
+                        a, b = int(m_rng.group(1)), int(m_rng.group(2))
+                        if a <= b <= a + 50:
+                            cited_numbers.update(range(a, b + 1))
+                    elif p_clean.isdigit():
                         cited_numbers.add(int(p_clean))
                     else:
                         cited_keys.add(p_clean.lower())
@@ -2811,13 +2835,22 @@ class PostResearchCitationAuditor:
             if not sent_clean:
                 continue
 
-            # Find all bracketed citation numbers in this sentence
-            c_matches = re.findall(r'\[(\d+)\]', sent_clean)
+            # Find all bracketed citation numbers (including [1-3] and [1, 2]) in this sentence
+            c_matches: List[int] = []
+            for b_inner in re.findall(r'\[([0-9,\s\-–—]+)\]', sent_clean):
+                for part in b_inner.split(','):
+                    part = part.strip()
+                    rm = re.match(r'^(\d+)\s*[\-–—]\s*(\d+)$', part)
+                    if rm:
+                        s_n, e_n = int(rm.group(1)), int(rm.group(2))
+                        if s_n <= e_n and (e_n - s_n) <= 50:
+                            c_matches.extend(range(s_n, e_n + 1))
+                    elif part.isdigit():
+                        c_matches.append(int(part))
             if not c_matches:
                 continue
 
-            for c_str in set(c_matches):
-                c_num = int(c_str)
+            for c_num in sorted(set(c_matches)):
                 target_paper = portfolio_by_num.get(c_num)
                 if not target_paper:
                     attribution_failures.append({
@@ -2887,10 +2920,12 @@ class CanonicalPaperEvidenceRecord:
         authors = paper_record.get("authors", [])
         if isinstance(authors, str):
             authors = [authors]
+        raw_year = paper_record.get("year")
+        parsed_year = int(raw_year) if (raw_year is not None and str(raw_year).strip().isdigit()) else None
         bib = {
             "title": str(paper_record.get("title", "")).strip(),
             "authors": [str(a) for a in authors],
-            "year": int(paper_record.get("year", 2024)),
+            "year": parsed_year,
             "journal": paper_record.get("journal") or paper_record.get("venue"),
             "doi": paper_record.get("doi"),
             "pmid": paper_record.get("pmid"),
@@ -3213,8 +3248,8 @@ class NumericProvenanceGate:
         """Audits all numbers mentioned in claim text against paper's reported values."""
         if isinstance(claim_text, dict):
             claim_text = claim_text.get("claim_text", "")
-        # Find numeric tokens in claim text, excluding citation markers like [1], [2]
-        clean_text = re.sub(r'\[\d+\]', '', str(claim_text))
+        # Find numeric tokens in claim text, excluding citation markers like [1], [1, 2], [1-3]
+        clean_text = re.sub(r'\[\d+(?:[\s,–—-]+\d+)*\]', '', str(claim_text))
         # Also exclude 4-digit publication years like (2024)
         clean_text = re.sub(r'\b(?:19|20)\d{2}\b', '', clean_text)
         # Exclude hyphenated entity/model identifier suffixes (e.g. Model-System-1, Factor-2)
@@ -3285,7 +3320,10 @@ class NumericProvenanceGate:
         unverified = []
         for cn in claimed_numbers:
             # Check for exact or close floating match (within 2% tolerance for rounding)
-            matched = any(abs(cn - pn) <= max(0.05, 0.02 * abs(pn)) for pn in paper_numbers)
+            matched = any(
+                abs(cn - pn) <= (max(1e-6, 0.02 * abs(pn)) if abs(pn) < 1.0 else max(0.05, 0.02 * abs(pn)))
+                for pn in paper_numbers
+            )
             if not matched:
                 unverified.append(cn)
 
@@ -3660,7 +3698,7 @@ class EvidenceDrivenParagraphBuilder:
         base_action = " و ".join(actions) if actions else "تغییرات بیولوژیکی و مولکولی معناداری در شاخص‌های پاتولوژیک هدف"
         pathway_clause = f" از طریق تعدیل مسیر ({'، '.join(detected_pathways)})" if detected_pathways else ""
         quant_clause = f" با شاخص‌های کمی ({'؛ '.join(quant_details)})" if quant_details else ""
-        return f"{base_action}{pathway_clause}{quant_clause} به عنوان پیامد محوری مواجهه به اثبات رسید"
+        return f"{base_action}{pathway_clause}{quant_clause} به عنوان پیامد محوری مواجهه گزارش شد"
 
     @classmethod
     def build_literature_paragraph(
@@ -3693,7 +3731,19 @@ class EvidenceDrivenParagraphBuilder:
                 f"و در طرح جاری جهت سنجش بقای سلولی مورد بهره‌برداری قرار می‌گیرد [{cnum}]."
             )
 
-        if "median effect" in bib["title"].lower() or "chou" in lead_author.lower():
+        _bib_title_l = bib["title"].lower()
+        _is_chou_ci = (
+            "median effect" in _bib_title_l
+            or "median-effect" in _bib_title_l
+            or (
+                "chou" in lead_author.lower()
+                and (
+                    any(k in _bib_title_l for k in ("median", "combination index", "synergism"))
+                    or str(study_record.get("pmid", "")).strip() in {"16968952", "6382953"}
+                )
+            )
+        )
+        if _is_chou_ci:
             return (
                 f"**{lead_author} و همکاران ({year})** در مطالعه مرجع روش‌شناختی خود [{cnum}]، "
                 f"مبانی نظری، طراحی تجربی و شبیه‌سازی برهم‌کنش‌های دارویی را بر پایه معادله اثر میانه تدوین نمودند. "
@@ -3943,7 +3993,6 @@ class FinalTextSanitizationGate:
         r'بیماری هدف',
         r'\*\*عامل مداخله اول\*\*',
         r'\*\*عامل مداخله دوم\*\*',
-        r'گروه کنترل استاندارد',
         r'\{\{.*?\}\}',
         r'\[\?\]',
         r'\bTODO\b',

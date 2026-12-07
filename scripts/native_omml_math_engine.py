@@ -46,6 +46,9 @@ class NativeOmmlMathEngine:
         r'\in': '∈', r'\notin': '∉', r'\subset': '⊂', r'\subseteq': '⊆',
         r'\rightarrow': '→', r'\leftarrow': '←', r'\leftrightarrow': '↔',
         r'\Rightarrow': '⇒', r'\Leftarrow': '⇐', r'\Leftrightarrow': '⇔',
+        r'\implies': '⇒', r'\quad': '  ', r'\qquad': '    ',
+        r'\sim': '∼', r'\propto': '∝',
+        r'\max': 'max', r'\min': 'min', r'\ln': 'ln', r'\log': 'log', r'\exp': 'exp', r'\%': '%',
         r'\sqrt': '√'
     }
 
@@ -238,8 +241,8 @@ class NativeOmmlMathEngine:
         if i >= n:
             return "", i
 
-        # Unwrap sizing commands (\left, \right, \big, etc.)
-        m_size = re.match(r'\\(?:left|right|big|Big|bigg|Bigg)(?![a-zA-Z])\s*', text[i:])
+        # Unwrap sizing/spacing/display commands (\left, \right, \big, \displaystyle, \limits, \,, \;, \:)
+        m_size = re.match(r'\\(?:left|right|big|Big|bigg|Bigg|displaystyle|limits)(?![a-zA-Z])\s*|\\[,;:]\s*', text[i:])
         if m_size:
             return cls._parse_omml_atom(text, i + len(m_size.group(0)))
 
@@ -289,7 +292,15 @@ class NativeOmmlMathEngine:
                 esc = arg.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
                 return f'<m:r><m:rPr><m:nor/></m:rPr><m:t>{esc}</m:t></m:r>', p2
 
-        # Accents: \hat, \bar, \overline, \tilde, \vec
+        # Accents: \hat, \bar, \overline, \tilde, \vec (both braced {x} and unbraced x)
+        m_acc_unbraced = re.match(r'\\(hat|bar|overline|tilde|vec)\s+([a-zA-Z0-9])', text[i:])
+        if m_acc_unbraced:
+            acc_type = m_acc_unbraced.group(1)
+            chr_map = {"hat": "^", "bar": "¯", "overline": "¯", "tilde": "~", "vec": "→"}
+            chr_val = chr_map.get(acc_type, "^")
+            arg_omml = cls._convert_latex_to_omml_body_native(m_acc_unbraced.group(2))
+            return f'<m:acc><m:accPr><m:chr m:val="{chr_val}"/></m:accPr><m:e>{arg_omml}</m:e></m:acc>', i + len(m_acc_unbraced.group(0))
+
         m_acc = re.match(r'\\(hat|bar|overline|tilde|vec)\s*\{', text[i:])
         if m_acc:
             acc_type = m_acc.group(1)
@@ -314,7 +325,7 @@ class NativeOmmlMathEngine:
                     sub_omml, p = cls._parse_omml_script_arg(text, p + 1)
                 elif p < n and text[p] == '^' and not sup_omml:
                     sup_omml, p = cls._parse_omml_script_arg(text, p + 1)
-            body_omml, p_end = cls._parse_omml_atom(text, p)
+            body_omml, p_end = cls._parse_omml_atom_with_scripts(text, p)
             sub_xml = f'<m:sub>{sub_omml}</m:sub>' if sub_omml else '<m:sub/>'
             sup_xml = f'<m:sup>{sup_omml}</m:sup>' if sup_omml else '<m:sup/>'
             return (
@@ -371,6 +382,34 @@ class NativeOmmlMathEngine:
         return f'<m:r><m:t>{char}</m:t></m:r>', i + 1
 
     @classmethod
+    def _parse_omml_atom_with_scripts(cls, text: str, i: int) -> Tuple[str, int]:
+        """Parses an OMML atom along with any postfix subscript (_) and superscript (^)."""
+        n = len(text)
+        atom_omml, next_i = cls._parse_omml_atom(text, i)
+        if not atom_omml and next_i == i:
+            return atom_omml, next_i
+
+        sub_omml, sup_omml = None, None
+        p = next_i
+        for _ in range(2):
+            while p < n and text[p].isspace():
+                p += 1
+            if p < n and text[p] == '_' and sub_omml is None:
+                sub_omml, p = cls._parse_omml_script_arg(text, p + 1)
+            elif p < n and text[p] == '^' and sup_omml is None:
+                sup_omml, p = cls._parse_omml_script_arg(text, p + 1)
+            else:
+                break
+
+        if sub_omml is not None and sup_omml is not None:
+            return f'<m:sSubSup><m:e>{atom_omml}</m:e><m:sub>{sub_omml}</m:sub><m:sup>{sup_omml}</m:sup></m:sSubSup>', p
+        if sub_omml is not None:
+            return f'<m:sSub><m:e>{atom_omml}</m:e><m:sub>{sub_omml}</m:sub></m:sSub>', p
+        if sup_omml is not None:
+            return f'<m:sSup><m:e>{atom_omml}</m:e><m:sup>{sup_omml}</m:sup></m:sSup>', p
+        return atom_omml, next_i
+
+    @classmethod
     def _convert_latex_to_omml_body_native(cls, text: str) -> str:
         """
         Recursively translates LaTeX math expressions directly into native OMML elements
@@ -388,36 +427,12 @@ class NativeOmmlMathEngine:
             if text[i].isspace():
                 i += 1
                 continue
-            atom_omml, next_i = cls._parse_omml_atom(text, i)
+            atom_omml, next_i = cls._parse_omml_atom_with_scripts(text, i)
             if not atom_omml and next_i == i:
                 i += 1
                 continue
-
-            # Check postfix _ and ^ (in either order)
-            sub_omml, sup_omml = None, None
-            p = next_i
-            for _ in range(2):
-                while p < n and text[p].isspace():
-                    p += 1
-                if p < n and text[p] == '_' and sub_omml is None:
-                    sub_omml, p = cls._parse_omml_script_arg(text, p + 1)
-                elif p < n and text[p] == '^' and sup_omml is None:
-                    sup_omml, p = cls._parse_omml_script_arg(text, p + 1)
-                else:
-                    break
-
-            if sub_omml is not None and sup_omml is not None:
-                parts.append(f'<m:sSubSup><m:e>{atom_omml}</m:e><m:sub>{sub_omml}</m:sub><m:sup>{sup_omml}</m:sup></m:sSubSup>')
-                i = p
-            elif sub_omml is not None:
-                parts.append(f'<m:sSub><m:e>{atom_omml}</m:e><m:sub>{sub_omml}</m:sub></m:sSub>')
-                i = p
-            elif sup_omml is not None:
-                parts.append(f'<m:sSup><m:e>{atom_omml}</m:e><m:sup>{sup_omml}</m:sup></m:sSup>')
-                i = p
-            else:
-                parts.append(atom_omml)
-                i = next_i
+            parts.append(atom_omml)
+            i = next_i
 
         return "".join(parts)
 
@@ -588,10 +603,15 @@ class NativeOmmlMathEngine:
             return " " + cls.convert_latex_to_unicode(m.group(0)) + " "
         text = re.sub(r'\$\$([^$]+)\$\$|\\\[([\s\S]+?)\\\]', _repl_disp, text)
 
-        # Inline math ($...$ or \(...\)), protecting currency ($2.15, $100)
+        # Inline math ($...$ or \(...\)), protecting currency ($2.15, $1,200, $1,200-$3,500)
         def _repl_inline(m):
+            inner = m.group(1) if m.group(1) is not None else m.group(2)
+            if m.group(1) is not None:
+                # Require at least one math indicator and reject pure currency ranges
+                if not re.search(r'(?:[\\\^_=<>+/α-ωΑ-Ω*]|^[A-Za-z](?:_{?[A-Za-z0-9]+}?|\^{?[A-Za-z0-9]+}?)?$)', inner.strip()):
+                    return m.group(0)
             return cls.convert_latex_to_unicode(m.group(0))
-        text = re.sub(r'(?<!\\)\$(?!\d+(?:[.,]\d+)?(?:\s|$|[,.]))([^$\n]+?)\$|\\\(([\s\S]+?)\\\)', _repl_inline, text)
+        text = re.sub(r'(?<!\\)\$(?!\d+(?:[.,]\d+)*[kKmMbB+%]?(?:\s|$|[-–,.\)/]))([^$\n]+?)\$|\\\(([\s\S]+?)\\\)', _repl_inline, text)
 
         return text
 

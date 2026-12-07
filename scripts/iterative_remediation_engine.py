@@ -52,9 +52,9 @@ class SurgicalSectionPatcher:
     def split_into_sections(cls, markdown_text: str) -> Dict[int, Dict[str, Any]]:
         """Splits full markdown proposal into numbered canonical section blocks."""
         sections = {}
-        # Pattern matching ## <number>. <Title>
+        # Pattern matching # <number>. <Title> or ## <number>. <Title>
         sec_pattern = re.compile(
-            r'(?:^|\n)(##\s*(?:[0-9]+|[۰-۹]+)[\.\-:\s]+[^\n]+)',
+            r'(?:^|\n)(#{1,2}(?!#)\s*(?:[0-9]+|[۰-۹]+)[\.\-:\s]+[^\n]+)',
             re.MULTILINE
         )
         matches = list(sec_pattern.finditer(markdown_text))
@@ -72,6 +72,8 @@ class SurgicalSectionPatcher:
             sec_num = int("".join(
                 str("۰۱۲۳۴۵۶۷۸۹".index(c)) if c in "۰۱۲۳۴۵۶۷۸۹" else c for c in raw_num
             ))
+            if not (1 <= sec_num <= 28):
+                continue
             start_pos = m.start()
             end_pos = matches[i + 1].start() if i + 1 < len(matches) else len(markdown_text)
             sec_body = markdown_text[start_pos:end_pos]
@@ -296,7 +298,9 @@ class IterativeRemediationEngine:
                 if _rpm_fw in ("EXPERIMENTAL_IN_VITRO", "MECHANISTIC"):
                     _archetype = "in_vitro"
 
-            is_review = (_archetype == "scoping_review")
+            is_scoping_review = (_archetype == "scoping_review")
+            is_narrative_review = (_archetype == "narrative_review")
+            is_review = is_scoping_review or is_narrative_review
             is_usability = (_archetype == "usability")
             is_health_sys = (_archetype == "health_systems")
             is_epidemiol = (_archetype == "epidemiological")
@@ -314,7 +318,13 @@ class IterativeRemediationEngine:
             ):
                 def patch_sec_22(text: str) -> str:
                     t = text
-                    if is_review:
+                    if is_narrative_review:
+                        if "sanra" not in t.lower() and "مرور روایتی" not in t:
+                            t += (
+                                "\n\n▪ **چارچوب مرور روایتی و اشباع مفهومی (SANRA 2019):**\n"
+                                "در مطالعات مرور روایتی منطبق با معیارهای SANRA 2019، فرمول حجم نمونه استنباطی کاربرد ندارد و کفایت منابع بر اساس اشباع مفهومی و پوشش جامع ادبیات موضوع تعیین می‌گردد."
+                            )
+                    elif is_scoping_review:
                         if "prisma" not in t.lower() and "اشباع شواهد" not in t:
                             t += (
                                 "\n\n▪ **جامعیت جستجو و اشباع شواهد (PRISMA-ScR & JBI):**\n"
@@ -328,12 +338,21 @@ class IterativeRemediationEngine:
                             )
                     elif is_health_sys or is_epidemiol:
                         if "cochran" not in t.lower() and "کوکران" not in t:
-                            t += (
-                                "\n\n▪ **فرمول محاسبه حجم نمونه کوکران (با لحاظ ضریب اثر طرح و ریزش):**\n"
-                                "$$n = \\frac{Z_{1-\\alpha/2}^2 \\cdot p(1-p)}{d^2} \\times DEFF$$\n"
-                                "با در نظر گرفتن سطح اطمینان ۹۵٪ ($Z = 1.96$)، نسبت محافظه‌کارانه $p = 0.50$، دقت برآورد $d = 0.05$ و ضریب اثر طرح $DEFF = 1.5$، "
-                                "حجم نمونه محاسبه شده و با احتساب ۱۰٪ احتمال ریزش ($Attrition Rate$) تثبیت می‌گردد. سطح خطای نوع اول $\\alpha = 0.05$ و توان آماری $1-\\beta \\ge 0.80$ لحاظ شد."
-                            )
+                            _bio_rep = proposal_data.get("biostats_report") or {}
+                            _bio_cv = _bio_rep.get("computed_values") or {}
+                            _n_tot = _bio_rep.get("final_n") or _bio_cv.get("total_n") or _bio_cv.get("final_n")
+                            if _bio_rep.get("status") == "COMPUTED" and _n_tot is not None:
+                                t += (
+                                    "\n\n▪ **فرمول محاسبه حجم نمونه کوکران (برگرفته از BIOSTATS_REPORT.json):**\n"
+                                    "$$n = \\frac{Z_{1-\\alpha/2}^2 \\cdot p(1-p)}{d^2} \\times DEFF$$\n"
+                                    f"حجم نمونه نهایی محاسبه‌شده برابر $N = {_n_tot}$ واحد پژوهشی تعیین گردیده است."
+                                )
+                            else:
+                                t += (
+                                    "\n\n▪ **فرمول محاسبه حجم نمونه کوکران (با لحاظ ضریب اثر طرح و ریزش):**\n"
+                                    "$$n = \\frac{Z_{1-\\alpha/2}^2 \\cdot p(1-p)}{d^2} \\times DEFF$$\n"
+                                    "وضعیت محاسبه: `SAMPLE_SIZE_REQUIRES_INPUT` (مستلزم ثبت پارامترهای دقیق p، d و DEFF در `BIOSTATS_REPORT.json`)."
+                                )
                     elif is_clinical:
                         if "chow" not in t.lower() and "چو" not in t:
                             _bio_cv = (proposal_data.get("biostats_report") or {}).get("computed_values") or {}
@@ -349,7 +368,7 @@ class IterativeRemediationEngine:
                         if "mead" not in t.lower() and "معادله مید" not in t:
                             t += (
                                 "\n\n▪ **معادله تخصیص منابع مید برای مدل‌های حیوانی (Mead's Resource Equation):**\n"
-                                "$$E = N - B - T$$\n"
+                                "$$E = (N - 1) - B - (T - 1)$$\n"
                                 "بر اساس راهنمای ARRIVE، درجات آزادی خطای آزمون ($E$) در محدوده مجاز $10 \\le E \\le 20$ تنظیم می‌شود تا از کفایت توان آزمون بدون اتلاف اخلاقی حیوانات اطمینان حاصل گردد."
                             )
                     elif is_diagnostic:
@@ -651,7 +670,13 @@ class IterativeRemediationEngine:
                                 "پس از بررسی پیش‌فرض‌های آماری، برآورد شیوع CHE بر پایه روش‌شناسی رسمی WHO (آستانه‌های ۱۰٪ کل مخارج و ۴۰٪ ظرفیت پرداخت) انجام شده، "
                                 "عوامل خطر با مدل رگرسیون لجستیک چندمتغیره (AOR) و نابرابری توزیع با شاخص تمرکز کاکوانی در Stata v17 / R v4.3 (p < 0.05) ارزیابی می‌شود."
                             )
-                    elif is_review:
+                    elif is_narrative_review:
+                        if "sanra" not in t.lower():
+                            t += (
+                                "\n\n▪ **چارچوب تحلیل مرور روایتی (SANRA 2019):**\n"
+                                "تحلیل داده‌ها بر پایه سنتز روایی ساختاریافته ۶ معیار SANRA 2019، دسته‌بندی موضوعی یافته‌ها و تطبیق شواهد هم‌سو و متعارض انجام می‌شود."
+                            )
+                    elif is_scoping_review:
                         if "کاپا" not in t and "kappa" not in t.lower():
                             t += (
                                 "\n\n▪ **چارچوب تحلیل مرور دامنه‌ای (PRISMA-ScR & JBI):**\n"
@@ -700,7 +725,12 @@ class IterativeRemediationEngine:
                 def patch_sec_24(text: str) -> str:
                     t = text
                     if len(t) < 180 or ("کمیته" not in t and not is_review):
-                        if is_review:
+                        if is_narrative_review:
+                            t += (
+                                "\n\n▪ **اخلاق پژوهش در مرور روایتی (SANRA 2019):**\n"
+                                "مطالعه حاضر یک مرور روایتی بر متون علمی منتشرشده است و مداخله مستقیم انسانی/حیوانی ندارد؛ اصول امانت علمی و افشای تضاد منافع رعایت می‌گردد."
+                            )
+                        elif is_scoping_review:
                             t += (
                                 "\n\n▪ **اخلاق پژوهش در سنتز شواهد (PRISMA-ScR):**\n"
                                 "مطالعه حاضر یک مرور دامنه‌ای بر متون علمی منتشرشده است و مداخله مستقیم انسانی/حیوانی ندارد؛ پروتکل پژوهش در OSF ثبت پیشینی شده و تضاد منافع به صورت شفاف اعلام می‌گردد."

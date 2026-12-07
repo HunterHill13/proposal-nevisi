@@ -344,6 +344,7 @@ class TestV1438AuditRemediation(unittest.TestCase):
                     "authors": ["Smith A"],
                     "journal": "",
                     "year": 2024,
+                    "citable": True,
                     "volume": "10",
                     "issue": "2",
                     "pages": "15-22",

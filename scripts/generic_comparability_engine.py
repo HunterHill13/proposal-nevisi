@@ -121,9 +121,13 @@ class GenericComparabilityEngine:
                 "impact_on_synthesis": impact
             })
 
+        not_reported_count = sum(1 for ev in evaluations if ev.get("status") == "NOT_REPORTED")
         if major_divergences > 0 or cat == "CROSS_DESIGN":
             overall = "MODERATE_COMPARABILITY" if cat == "CROSS_DESIGN" else "LOW_COMPARABILITY"
             expl = "Significant methodological or translational boundary separates the studies."
+        elif evaluations and (not_reported_count / len(evaluations)) > 0.50:
+            overall = "INSUFFICIENT_DATA_FOR_COMPARABILITY"
+            expl = "More than 50% of methodological dimensions are NOT_REPORTED; comparability cannot be reliably established."
         elif minor_differences <= 2:
             overall = "HIGH_COMPARABILITY"
             expl = "Substantial methodological concordance allows direct evidentiary pooling."
@@ -165,19 +169,20 @@ class GenericComparabilityEngine:
         }
 
     _UNIT_DIMENSION_RULES = [
-        ("VIRAL_PARTICLE_TITER", r'\b(?:vp|vg|pfu|tcid50|ffu|moi|ifu)\b'),
-        ("MASS_DOSE", r'(?:\b\d+(?:\.\d+)?\s*(?:mcg|µg|ug|mg|ng|pg|g|kg)(?:/kg|/m2|/ml)?\b)'),
-        ("MOLAR_CONCENTRATION", r'(?:\b\d+(?:\.\d+)?\s*(?:pm|nm|µm|um|mm)\b)'),
-        ("BIOLOGICAL_ACTIVITY_UNIT", r'(?:\b\d+(?:\.\d+)?\s*(?:iu|units?)\b)'),
-        ("CELL_OR_COLONY_COUNT", r'\b(?:cells?|cfu)\b'),
+        ("VIRAL_PARTICLE_TITER", r'\b(?:vp|vg|pfu|tcid50|ffu|moi|ifu)\b', re.IGNORECASE),
+        ("MASS_CONCENTRATION", r'(?:\b\d+(?:\.\d+)?\s*(?:mcg|µg|μg|ug|mg|ng|pg|g)/(?:ml|l|dl)\b)', re.IGNORECASE),
+        ("MASS_DOSE", r'(?:\b\d+(?:\.\d+)?\s*(?:mcg|µg|μg|ug|mg|ng|pg|g|kg)(?:/kg|/m2)?\b)', re.IGNORECASE),
+        ("MOLAR_CONCENTRATION", r'(?:\b\d+(?:\.\d+)?\s*(?:pM|nM|µM|μM|uM|mM|M)\b)', 0),
+        ("BIOLOGICAL_ACTIVITY_UNIT", r'(?:\b\d+(?:\.\d+)?\s*(?:iu|units?)\b)', re.IGNORECASE),
+        ("CELL_OR_COLONY_COUNT", r'\b(?:cells?|cfu)\b', re.IGNORECASE),
     ]
 
     @classmethod
     def classify_unit_dimension(cls, expr: str) -> Optional[str]:
         """Maps a quantitative dosing/exposure string to its physical unit dimension."""
-        text = str(expr or "").lower()
-        for dim_name, pattern in cls._UNIT_DIMENSION_RULES:
-            if re.search(pattern, text, re.IGNORECASE):
+        text = str(expr or "")
+        for dim_name, pattern, flags in cls._UNIT_DIMENSION_RULES:
+            if re.search(pattern, text, flags):
                 return dim_name
         return None
 
