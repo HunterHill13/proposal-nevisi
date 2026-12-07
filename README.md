@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Version: 14.3.9](https://img.shields.io/badge/Version-14.3.9-blue.svg)](VERSION)
-[![Unified Tests: 724 Passed](https://img.shields.io/badge/Unified%20Tests-724%20Passed-success.svg)](#unified-multi-tier-test-harness)
+[![Unified Tests: 748 Passed](https://img.shields.io/badge/Unified%20Tests-748%20Passed-success.svg)](#unified-multi-tier-test-harness)
 [![Master Release Gate: Passed](https://img.shields.io/badge/Master%20Gate-100%25%20Verified-success.svg)](#master-release-gate-43-criteria)
 [![Pajooheshyar 28 Sections Compliant](https://img.shields.io/badge/Pajooheshyar-28%20Sections%20Complete-teal.svg)](#layer-2-structural-compliance)
 [![Native OMML Equations](https://img.shields.io/badge/DOCX%20Math-Native%20OMML%20XML-purple.svg)](#layer-4-formatting--typesetting)
@@ -383,7 +383,7 @@ uv run python scripts/docx_builder.py "./output/proposal.md" "./output/proposal.
 
 ### وضعیت آزمون‌های کنترل کیفیت نرم‌افزاری
 
-سیستم دارای **۷۲۴+ تست فعال** است که همگی با **۱۰۰٪ قبولی** پاس می‌شوند:
+سیستم دارای **۷۴۸ تست فعال** است که همگی با **۱۰۰٪ قبولی** پاس می‌شوند:
 
 ```powershell
 uv run python tests/run_all_tests.py
